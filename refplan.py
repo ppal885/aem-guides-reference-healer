@@ -1821,6 +1821,7 @@ class Session:
         files = sorted({os.path.basename(r["file"]) for r in group["refs"]})
         return {"was": refheal.text_at(repo, first, first["value"], previous=True)[:300],
                 "candidates": [{"value": c["new_value"], "target": refheal.target_label(repo, first, c["new_value"]),
+                                "path": refheal.target_path(repo, first, c["new_value"]),
                                 "likelihood": c["likelihood"], "why": _whole_sentences(c["why"], 240),
                                 "now": refheal.text_at(repo, first, c["new_value"])[:300]} for c in ranked[:3]],
                 # What the reviewer agent said of the first candidate: True, False, or None when no

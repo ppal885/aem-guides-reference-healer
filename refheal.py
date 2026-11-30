@@ -878,6 +878,17 @@ def asset_in_use_caveat(repo, ref, value):
             "open it and check before accepting." % (names, more))
 
 
+def target_path(repo, ref, value):
+    """The file a repair points at, as AEM's path ("/content/dam/.../paragraphs.dita"), so the author
+    can open it from the card; "" when it is not a file of this map."""
+    if ref["attribute"] in ("keyref", "conkeyref"):
+        key = (repo.keys.get(value.split("/")[0]) or {})
+        target = key.get("target") or ""
+    else:
+        target = repo.split_target(dict(ref, value=value))[0]
+    return "/" + target.lstrip("/") if target and target.lstrip("/") in repo.files else ""
+
+
 def target_label(repo, ref, value):
     """A repair in words a person can read: AEM stores "GUID-1234.dita#topic/id", which says nothing."""
     if ref["attribute"] in ("keyref", "conkeyref"):

@@ -3086,3 +3086,16 @@ class WholeSentencesAfterAQuote(unittest.TestCase):
         self.assertEqual(refplan._whole_sentences(why, 240),
                          'According to the file history, the old <p id="propagation"> said "Changes can take up to five '
                          'minutes to reach every region."')
+
+
+class CandidateFileForTheCard(unittest.TestCase):
+    """The card links each candidate's file, so the author can open it and check it is the intended one."""
+
+    def test_the_file_a_repair_points_at_as_aems_path(self):
+        r = repo(("a", "content/dam/g/topics/a.dita", TOPIC % '<p conref="../shared/paragraphs.dita#p/old"/>'),
+                 ("s", "content/dam/g/shared/paragraphs.dita", '<topic id="p"><title>Shared</title><body>'
+                  '<p id="regional-delay">Five minutes.</p></body></topic>'))
+        ref = {"file": "content/dam/g/topics/a.dita", "attribute": "conref", "value": "../shared/paragraphs.dita#p/old"}
+        self.assertEqual(refheal.target_path(r, ref, "../shared/paragraphs.dita#p/regional-delay"),
+                         "/content/dam/g/shared/paragraphs.dita")
+        self.assertEqual(refheal.target_path(r, ref, "../shared/gone.dita#p/x"), "")
