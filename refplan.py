@@ -438,8 +438,11 @@ def _whole_sentences(text, limit):
     if len(text) <= limit:
         return text
     cut = text[:limit]
-    end = max(cut.rfind(". "), cut.rfind("? "))
-    return cut[:end + 1] if end > limit // 3 else cut.rstrip() + "…"
+    # A sentence may end inside a quote or bracket: 'said "… every region." The …' (30 Nov 2026: such a
+    # "Why" was cut mid-word, as ". " was not found).
+    ends = [m.end() for m in re.finditer(r"[.!?][\"'”’)]?(?=\s)", cut)]
+    end = ends[-1] if ends else -1
+    return cut[:end] if end > limit // 3 else cut.rstrip() + "…"
 
 
 def _keep_key_scope(repo, ref, known):

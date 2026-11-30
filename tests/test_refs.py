@@ -3076,3 +3076,13 @@ class RepeatedTextInKeepMode(unittest.TestCase):
         self.assertTrue(self.plan_line(None).startswith("Repeated text: 2 texts are repeated"), self.plan_line(None))
         line = self.plan_line({"mode": "keep", "kept": []})
         self.assertTrue(line.startswith("Repeated text: 1 text no longer says the same everywhere; this map keeps its copies."), line)
+
+
+class WholeSentencesAfterAQuote(unittest.TestCase):
+    def test_a_sentence_that_ends_inside_a_quote_is_kept_whole_and_the_rest_dropped(self):
+        why = ('According to the file history, the old <p id="propagation"> said "Changes can take up to five minutes '
+               'to reach every region." The <p id="regional-delay"> in the same file says the same thing in new words: '
+               '"A change reaches every region within about five minutes." Both are about the same delay.')
+        self.assertEqual(refplan._whole_sentences(why, 240),
+                         'According to the file history, the old <p id="propagation"> said "Changes can take up to five '
+                         'minutes to reach every region."')
