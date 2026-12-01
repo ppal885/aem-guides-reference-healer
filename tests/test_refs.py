@@ -453,6 +453,51 @@ class AnAuthorSaysThisIsNotIt(unittest.TestCase):
         self.assertIsNone(next(iter(declined.current["groups"].values()))["known"])
 
 
+
+class AGuessTheReviewerRejects(unittest.TestCase):
+    """A guess the reviewer agent rejects, with nothing else to go on, is not proposed (1 Dec 2026: on two
+    customer exports 16 such proposals were wrong and none right). With the link's text or an earlier
+    version as evidence it stays a proposal, as the reviewer also rejects right targets."""
+
+    # A link whose old file is gone and is known only by its GUID, as on the customer exports.
+    FILES = [AnAuthorSaysThisIsNotIt.FILES[0],
+             {"id": "GUID-t1", "path": "/d/t1.dita", "xml": TOPIC % '<p><xref href="GUID-gone.dita">Back up</xref></p>'}]
+    finder_answers = AnAuthorSaysThisIsNotIt.finder_answers
+    heal = AnAuthorSaysThisIsNotIt.heal
+
+    def setUp(self):
+        self.saved = (refheal.agentloop.run, refheal.review_proposal)
+        self.tasks = []
+        refheal.review_proposal = lambda *a, **k: {"agree": False, "reason": "does not fit"}
+
+    def tearDown(self):
+        refheal.agentloop.run, refheal.review_proposal = self.saved
+
+    def test_a_rejected_guess_with_no_evidence_is_no_repair(self):
+        self.finder_answers("second")        # "Keep a copy." does not say "Back up"
+        out = self.heal()
+        self.assertEqual((out["verdict"], out["new_value"], out["candidates"]), ("none", None, []))
+        self.assertEqual(out["rejected_guess"], "GUID-lib.dita#lib/second")
+        self.assertIn("checked by a second AI and rejected", out["reason"])
+
+    def test_a_rejected_guess_whose_target_says_the_link_text_stays_for_review(self):
+        self.finder_answers("first")         # "Back up first." says the link text "Back up"
+        out = self.heal()
+        self.assertEqual((out["verdict"], out["new_value"]), ("review", "GUID-lib.dita#lib/first"))
+
+    def test_a_rejected_guess_for_an_old_target_with_a_name_stays_for_review(self):
+        # change_card.dita on the ranking sample: billing_overview.dita is gone, but its name is a clue.
+        self.FILES = [self.FILES[0], {"id": "GUID-t1", "path": "/d/t1.dita",
+                                      "xml": TOPIC % '<p><xref href="billing_overview.dita">Back up</xref></p>'}]
+        self.finder_answers("second")
+        out = self.heal()
+        self.assertEqual(out["verdict"], "review")
+
+    def test_after_an_authors_no_the_new_answer_goes_to_them_whatever_the_reviewer_says(self):
+        self.finder_answers("second")
+        out = self.heal(declined=["GUID-lib.dita#lib/first"])
+        self.assertEqual((out["verdict"], out["new_value"]), ("review", "GUID-lib.dita#lib/second"))
+
 class ModelUseIsCountedPerAgent(unittest.TestCase):
 
     def test_calls_are_split_by_the_agent_that_made_them_and_the_plan_says_so(self):

@@ -725,9 +725,44 @@ def heal_one(repo, ref, backend, model, with_history, log, declined=(), should_s
     agreed = result["review"]["agree"] is True
     result["checks"].append("reviewer agrees" if agreed else "reviewer does not agree" if result["review"]["agree"] is False else "reviewer gave no verdict")
     result["verdict"] = "fix" if (agreed and result["confidence"] == "high" and not result["caveat"]) else "review"
+    if result["review"]["agree"] is False and not declined and not has_evidence(repo, ref, proposed):
+        return rejected_guess(repo, ref, result, proposed)
     if declined:
         # A second attempt after an author's "no": it is theirs to look at, whatever the agents think of it.
         result.update(verdict="review", caveat=" ".join(filter(None, [result["caveat"], DECLINED_CAVEAT])))
+    return result
+
+
+def has_evidence(repo, ref, value):
+    """Something besides the finder's judgement that says what the link meant: an earlier version
+    shows what the old target said, the old reference has a name a person can read (a key, or a file
+    like billing_overview.dita, not only a GUID), or the link's own text is found in the proposed target.
+    A readable name counts since 1 Dec 2026: without it the rule hid a right proposal on the ranking
+    sample (change_card.dita, old target billing_overview.dita)."""
+    if text_at(repo, ref, ref["value"], previous=True) or readable_old_name(repo, ref):
+        return True
+    return _says(ref.get("link_text") or "", text_at(repo, ref, value))
+
+
+def readable_old_name(repo, ref):
+    """True when the broken reference names its old target in words, not only by a GUID."""
+    if ref["attribute"] in ("keyref", "conkeyref"):
+        return True
+    name = os.path.basename(repo.split_target(ref)[0] or "")
+    return bool(name) and not name.upper().startswith("GUID-")
+
+
+def rejected_guess(repo, ref, result, proposed):
+    """No proposal: the reviewer agent rejected the finder's guess and nothing else says what the link
+    meant. Measured 1 Dec 2026 on two customer exports (31 proposals, labelled by Claude): of the 17
+    the reviewer rejected, 16 were wrong and none right, and none had an earlier version or link text to
+    go on. On our samples the reviewer also rejects right targets (3 or 4 of 12), but those have an
+    earlier version, so they stay proposals. The guess is kept for the record, not shown as a repair."""
+    result["checks"].append("reviewer rejected a guess with no earlier version or link text; not proposed")
+    result.update(verdict="none", new_value=None, candidates=[], rejected_guess=proposed, confidence="low",
+                  reason="No repair found. A guess (%s) was checked by a second AI and rejected, and nothing shows "
+                         "what this link pointed at: no earlier version and no link text to compare." % target_label(repo, ref, proposed),
+                  caveat="")
     return result
 
 

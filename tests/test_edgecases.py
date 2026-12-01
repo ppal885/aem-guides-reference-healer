@@ -121,5 +121,15 @@ class EdgeCases(unittest.TestCase):
         self.assertEqual(refplan.decision_progress("ask_author", 2298), "2,298 targets need your review")
 
 
+    def test_realeval_hides_only_a_rejected_guess_with_no_evidence(self):
+        import realeval
+        base = {"was": "", "link_text": "", "target_title": "Powering on", "target_text": "", "label": "Wrong"}
+        self.assertTrue(realeval.hidden(dict(base, reviewer=False)))
+        self.assertFalse(realeval.hidden(dict(base, reviewer=True)))
+        self.assertFalse(realeval.hidden(dict(base, reviewer=None)))
+        self.assertFalse(realeval.hidden(dict(base, reviewer=False, was="Power on the system.")))
+        self.assertFalse(realeval.hidden(dict(base, reviewer=False, link_text="Powering on")))
+
+
 if __name__ == "__main__":
     unittest.main()

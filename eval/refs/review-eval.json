@@ -3,28 +3,28 @@
  "runs": [
   {
    "run": 1,
-   "seconds": 307,
+   "seconds": 236,
    "samples": {
     "large-demo": {
      "accepting_the_first_candidate": {
       "reviewer agreed": {
        "references": [
-        299,
-        299
+        350,
+        350
        ],
        "targets": [
-        8,
-        8
+        9,
+        9
        ]
       },
       "reviewer disagreed": {
        "references": [
-        133,
-        133
+        65,
+        65
        ],
        "targets": [
-        4,
-        4
+        2,
+        2
        ]
       },
       "no reviewer": {
@@ -44,12 +44,12 @@
      "accepting_the_first_candidate": {
       "reviewer agreed": {
        "references": [
-        4,
-        4
+        3,
+        3
        ],
        "targets": [
-        4,
-        4
+        3,
+        3
        ]
       },
       "reviewer disagreed": {
@@ -79,38 +79,38 @@
   },
   {
    "run": 2,
-   "seconds": 294,
+   "seconds": 218,
    "samples": {
     "large-demo": {
      "accepting_the_first_candidate": {
       "reviewer agreed": {
        "references": [
-        331,
-        331
+        390,
+        390
        ],
        "targets": [
-        8,
-        8
+        10,
+        10
        ]
       },
       "reviewer disagreed": {
        "references": [
-        82,
-        82
+        42,
+        42
        ],
        "targets": [
-        3,
-        3
+        2,
+        2
        ]
       },
       "no reviewer": {
        "references": [
-        19,
-        19
+        0,
+        0
        ],
        "targets": [
-        1,
-        1
+        0,
+        0
        ]
       }
      },
@@ -120,22 +120,22 @@
      "accepting_the_first_candidate": {
       "reviewer agreed": {
        "references": [
-        3,
-        3
-       ],
-       "targets": [
-        3,
-        3
-       ]
-      },
-      "reviewer disagreed": {
-       "references": [
-        5,
-        5
+        4,
+        4
        ],
        "targets": [
         4,
         4
+       ]
+      },
+      "reviewer disagreed": {
+       "references": [
+        4,
+        4
+       ],
+       "targets": [
+        3,
+        3
        ]
       },
       "no reviewer": {
