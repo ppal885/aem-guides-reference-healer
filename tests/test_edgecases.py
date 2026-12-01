@@ -114,5 +114,12 @@ class EdgeCases(unittest.TestCase):
         self.assertEqual((quick["target_path"], quick.get("verdict", "fix")), ("lib/A1/pictures/panel.png", "fix"))
 
 
+    def test_progress_lines_write_counts_as_the_editor_does(self):
+        import refplan
+        self.assertEqual(refplan.counted(14305, "file"), "14,305 files")
+        self.assertEqual(refplan.targets(1), "1 broken target")
+        self.assertEqual(refplan.decision_progress("ask_author", 2298), "2,298 targets need your review")
+
+
 if __name__ == "__main__":
     unittest.main()

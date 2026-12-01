@@ -317,12 +317,17 @@ HANDED_OVER = ("ask_author", "leave_broken") + tuple(wayout.KINDS)
 # The line under the editor's "Checking broken references with AI…": what the author is waiting for, in
 # their words. Agent names and "groups" stay in the step list beside it (1 Dec 2026: "Planner is deciding:
 # ask author for 2 groups." read as the inside of the tool, and "1 groups" was wrong).
+def counted(count, noun):
+    """"14,305 files", "1 file": a count as the editor writes it, with a comma in thousands."""
+    return "{:,} {}{}".format(count, noun, "" if count == 1 else "s")
+
+
 def targets(count):
-    return "%d broken target%s" % (count, "" if count == 1 else "s")
+    return counted(count, "broken target")
 
 
 def decision_progress(action, count):
-    noun = "%d target%s" % (count, "" if count == 1 else "s")
+    noun = counted(count, "target")
     if action in HANDED_OVER:
         return "%s need%s your review" % (noun, "s" if count == 1 else "")
     return "%s can be fixed automatically" % noun
@@ -1144,7 +1149,7 @@ class Session:
             self._keep_second_opinion(repo, group)
             finished.append(group["id"])
             self.step(group["id"], "done", "Finder + reviewer", self._found(group))
-            self.progress("Checked %d of %s" % (len(finished), targets(len(fresh))))
+            self.progress("Checked {:,} of {}".format(len(finished), targets(len(fresh))))
             return group
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
@@ -1898,7 +1903,7 @@ def _ask_planner(session, backend, model, log, progress):
     groups = session.current["groups"]
     session.step("planner", "active", "Planner agent", "Reading the broken references and planning")
     refs = sum(len(g["refs"]) for g in groups.values())
-    progress("Found %d broken reference%s pointing to %s" % (refs, "" if refs == 1 else "s", targets(len(groups))))
+    progress("Found %s pointing to %s" % (counted(refs, "broken reference"), targets(len(groups))))
     task = ("The map has %d broken references in %d groups. Repair what can be repaired safely and tell the author "
             "what is left. Start with overview." % (sum(len(g["refs"]) for g in groups.values()), len(groups)))
     with usage.as_agent("planner"):
@@ -2019,7 +2024,7 @@ def _plan_files(payload, backend="cli", model=None, log=print, progress=None, me
         raise ValueError("body must be a JSON object with a \"files\" list")
     started = time.time()
     progress = progress or (lambda text: None)
-    progress("Looking for broken references in %d file%s…" % (len(files), "" if len(files) == 1 else "s"))
+    progress("Looking for broken references in %s…" % counted(len(files), "file"))
     stored = memory is None
     session = Session(files, backend, model, log, progress, load_memory() if stored else memory,
                       reported=payload.get("reported"), outside=payload.get("used_outside"), timeline=timeline,
