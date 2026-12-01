@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic PUBLIC "-//OASIS//DTD DITA Topic//EN" "topic.dtd">
+<topic id="limits"><title>Backup limits</title><shortdesc>What one backup can hold.</shortdesc><body><p id="max-size">A backup can hold up to 2 TB.</p><p id="max-files">A backup holds up to ten million files.</p></body></topic>

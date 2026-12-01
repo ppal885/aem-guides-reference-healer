@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic PUBLIC "-//OASIS//DTD DITA Topic//EN" "topic.dtd">
+<topic id="recover"><title>Recover after a lost computer</title><shortdesc>Put a lost computer's files on a new one.</shortdesc><body><p>Install the agent on the new computer, then restore. See <xref href="restore_old.dita"/>.</p><p>Computers that still run version 3 must be upgraded first: <xref href="legacy_agent.dita"/>.</p></body></topic>

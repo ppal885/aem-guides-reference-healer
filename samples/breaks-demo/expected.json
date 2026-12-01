@@ -1,0 +1,74 @@
+{
+  "id-missing": [
+    {
+      "in": "quick_start.dita",
+      "was": "install.dita#install/open-installer",
+      "right": "install.dita#install/start-installer",
+      "how": "id renamed, same text: ready (history)"
+    }
+  ],
+  "wrong-content": [
+    {
+      "in": "plan_backup.dita (conref and xref)",
+      "was": "limits.dita#limits/max-size",
+      "right": "limits.dita#limits/size-limit",
+      "how": "id renamed and 2 TB became 5 TB: the author is asked, with both texts"
+    }
+  ],
+  "target-not-found": [
+    {
+      "in": "recover.dita",
+      "was": "restore_old.dita",
+      "right": "restore_files.dita",
+      "how": "file removed, its text now in a new file: found by its text, to review"
+    },
+    {
+      "in": "recover.dita",
+      "was": "legacy_agent.dita",
+      "right": null,
+      "how": "file removed, nothing replaces it: content is gone (remove the link, or put the file back)"
+    }
+  ],
+  "keyref-broken": [
+    {
+      "in": "get_help.dita",
+      "was": "keyref support-portal",
+      "right": "help-center",
+      "how": "key renamed in the map"
+    },
+    {
+      "in": "get_help.dita",
+      "was": "keyref product-name",
+      "right": "product",
+      "how": "text key renamed in the map"
+    }
+  ],
+  "conkeyref-broken": [
+    {
+      "in": "restore_db.dita",
+      "was": "shared-notes/data-loss",
+      "right": "shared-notes/overwrite-warning",
+      "how": "id renamed behind the key, same text: ready (history)"
+    },
+    {
+      "in": "restore_db.dita",
+      "was": "shared-notes/retention",
+      "right": null,
+      "how": "note removed: content is gone (put back, keep the text, or remove)"
+    }
+  ],
+  "reused-content": [
+    {
+      "in": "encrypt.dita, prepare.dita",
+      "was": "common.dita#common/encryption",
+      "right": "security_text.dita#security_text/encryption-at-rest",
+      "how": "piece moved to another file, same text"
+    },
+    {
+      "in": "prepare.dita",
+      "was": "common.dita#common/prereqs",
+      "right": "common.dita#common/before-you-start",
+      "how": "id renamed in the same file, same list: ready (history)"
+    }
+  ]
+}

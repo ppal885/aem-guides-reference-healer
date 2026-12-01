@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic PUBLIC "-//OASIS//DTD DITA Topic//EN" "topic.dtd">
+<topic id="restore_files"><title>Restore files</title><shortdesc>Get files back from a backup.</shortdesc><body><p>You can restore a single file, a folder or a whole computer.</p><p>Restored files keep the date they were backed up, not the date they were restored.</p></body></topic>

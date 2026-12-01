@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic PUBLIC "-//OASIS//DTD DITA Topic//EN" "topic.dtd">
+<topic id="security_text"><title>Security text</title><shortdesc>Security statements that several topics reuse.</shortdesc><body><p id="encryption-at-rest">Backups are encrypted with AES-256 before they leave the computer.</p></body></topic>

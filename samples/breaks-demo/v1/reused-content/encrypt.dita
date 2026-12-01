@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic PUBLIC "-//OASIS//DTD DITA Topic//EN" "topic.dtd">
+<topic id="encrypt"><title>How backups are protected</title><shortdesc>Encryption of backups.</shortdesc><body><p conref="common.dita#common/encryption"/><p>Only your organisation holds the key.</p></body></topic>
