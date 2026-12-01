@@ -27,8 +27,11 @@ TOPIC_TAGS = {"topic", "concept", "task", "reference", "glossentry", "glossgroup
               "dita", "learningContent", "learningOverview", "learningSummary", "learningAssessment",
               "learningPlan", "generalTask"}
 SKIP_DIRS = {"node_modules", "out", "build", "target", "temp"}
+# A task's prereq, postreq, result and example hold text without a <p> as often as with one: without
+# them a link there had no sentence at all (2 Dec 2026: "For parts information, refer to" in a prereq of a customer topic).
 BLOCK_TAGS = {"p", "li", "note", "cmd", "info", "entry", "shortdesc", "dd", "section", "stepresult", "context",
-              "title", "topicmeta", "linktext"}
+              "title", "topicmeta", "linktext", "prereq", "postreq", "result", "example", "stepxmp", "tutorialinfo",
+              "abstract", "lq"}
 HAS_SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 # Attributes whose value is "file#topic/element". conrefend closes a conref range and must exist too.
 PATH_ATTRS = ("href", "conref", "conrefend")

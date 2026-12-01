@@ -1089,7 +1089,8 @@ class Session:
             outcome = None
             try:
                 outcome = refheal.heal_one(repo, group["refs"][0], self.backend, FINDER_MODEL or self.model, False, self.log,
-                                           declined=self._declined(group["refs"][0]), should_stop=at_limit)
+                                           declined=self._declined(group["refs"][0]), should_stop=at_limit,
+                                           others=group["refs"][1:])
             finally:
                 spent = usage.cost_since(own, thread=threading.get_ident())
                 with self.count_lock:

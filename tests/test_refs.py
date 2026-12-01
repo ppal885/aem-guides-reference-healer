@@ -380,6 +380,73 @@ class TheLinkTextIsCheckedBeforeARepairIsAccepted(unittest.TestCase):
         self.assertEqual(add(said, repo, ref, new, "rule"), said)
 
 
+class OneTargetForManyPlaces(unittest.TestCase):
+    """The finder and the reviewer read every place that links to a broken target, not only the first:
+    the target they choose replaces it in all of them (2 Dec 2026: 8 places, the first said only "Refer to")."""
+
+    LIB = '<topic id="lib"><title>Lib</title><body><p id="on">Power on the unit.</p></body></topic>'
+    FILES = [{"id": "GUID-lib", "path": "/d/lib.dita", "xml": LIB}] + [
+        {"id": "GUID-t%d" % n, "path": "/d/t%d.dita" % n, "xml": TOPIC % ('<p>%s <xref href="GUID-gone.dita"/></p>' % said)}
+        for n, said in enumerate(["Refer to", "Power on the unit. See", "Power on the unit. See", "Follow the steps to power on in"])]
+
+    def setUp(self):
+        self.saved = (refheal.agentloop.run, refheal.review_proposal)
+        self.tasks, self.reviewed = [], []
+
+        def review(repo, ref, proposal, backend, model, others=()):
+            self.reviewed.append(refheal.places_said(ref, others))
+            return {"agree": True, "reason": "fits"}
+        refheal.review_proposal = review
+
+        def run(system, task, specs, finish, **kwargs):
+            self.tasks.append(task)
+            next(spec for spec in specs if spec["name"] == "outline")["fn"]({"path": "d/lib.dita"})
+            return ({"decision": "replace", "target_path": "d/lib.dita", "topic_id": "lib", "element_id": "", "key": "",
+                     "confidence": "medium", "reason": "Most places say power on.", "caveat": "", "other_candidates": []}, [], None)
+        refheal.agentloop.run = run
+
+    def tearDown(self):
+        refheal.agentloop.run, refheal.review_proposal = self.saved
+
+    def test_the_finder_and_the_reviewer_read_each_different_sentence_once(self):
+        repo = refcheck.Repo(files=self.FILES)
+        refs = sorted(repo.broken(), key=lambda r: r["file"])
+        refheal.heal_one(repo, refs[0], "cli", None, False, lambda message: None, others=refs[1:])
+        task = self.tasks[0]
+        self.assertIn("Sentence around it: Refer to", task)
+        self.assertIn("also linked from these places", task)
+        self.assertEqual(task.count("Power on the unit. See"), 1)
+        self.assertIn("Follow the steps to power on in", task)
+        self.assertEqual([p["file"] for p in self.reviewed[0]], [refs[1]["file"], refs[3]["file"]])
+
+    def test_an_earlier_version_that_shows_the_target_decides_and_the_places_are_not_given(self):
+        repo = refcheck.Repo(files=self.FILES)
+        refs = sorted(repo.broken(), key=lambda r: r["file"])
+        with mock.patch.object(refheal, "text_at", return_value="Power on the unit."):
+            refheal.heal_one(repo, refs[0], "cli", None, False, lambda message: None, others=refs[1:])
+        self.assertNotIn("also linked from these places", self.tasks[0])
+        self.assertEqual(self.reviewed[0], [])
+
+    def test_a_link_in_a_prereq_has_its_sentence(self):
+        task = ('<task id="t"><title>Hot-swap</title><taskbody><prereq>For parts information, refer to '
+                '<xref href="GUID-gone.dita"/>.</prereq></taskbody></task>')
+        repo = refcheck.Repo(files=[{"id": "GUID-t", "path": "/d/t.dita", "xml": task}])
+        self.assertEqual(next(iter(repo.broken()))["context"], "For parts information, refer to .")
+
+    def test_one_place_or_the_same_sentence_everywhere_adds_nothing(self):
+        repo = refcheck.Repo(files=self.FILES)
+        refs = sorted(repo.broken(), key=lambda r: r["file"])
+        self.assertEqual(refheal.other_places(refs[0], []), [])
+        self.assertEqual(refheal.other_places(refs[1], [refs[2]]), [])
+
+    def test_past_the_most_the_rest_are_counted(self):
+        repo = refcheck.Repo(files=self.FILES)
+        refs = sorted(repo.broken(), key=lambda r: r["file"])
+        lines = refheal.other_places(refs[0], refs[1:], most=1)
+        self.assertEqual(lines[-1], "- and 1 more place")
+        self.assertEqual(len(lines), 3)
+
+
 class AnAuthorSaysThisIsNotIt(unittest.TestCase):
     """A declined target is not proposed again: the finder is told and looks further, once."""
 
@@ -1218,6 +1285,22 @@ class RememberedFindings(unittest.TestCase):
         self.assertEqual(again.current["groups"]["r1-g1"]["known"]["new_value"], "GUID-lib.dita#lib/before-upgrade")
         changed = self.session(self.files(self.LIB.replace("30 days", "60 days")), cache=cache)
         self.assertFalse(changed._from_cache(changed.current["repo"], changed.current["groups"]["r1-g1"]))
+
+    def test_the_finder_is_given_every_place_of_the_broken_target(self):
+        session = self.session(cache={})
+        group = session.current["groups"]["r1-g1"]
+        given = []
+
+        def finder(repo, ref, *a, **k):
+            given.append((ref, k.get("others")))
+            raise RuntimeError("started")
+        with mock.patch.object(refplan.refheal, "heal_one", side_effect=finder):
+            try:
+                session.tool_investigate({"group_ids": ["r1-g1"]})
+            except RuntimeError:
+                pass
+        self.assertEqual(given, [(group["refs"][0], group["refs"][1:])])
+        self.assertEqual(len(group["refs"]), 2)
 
     def test_a_search_that_broke_down_is_not_remembered(self):
         cache = {}

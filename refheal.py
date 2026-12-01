@@ -38,6 +38,8 @@ import refcheck
 import usage
 
 MAX_TOOL_CALLS = 8
+# The other places of a broken target the finder is told about, beyond the first.
+OTHER_PLACES = 8
 
 
 # ---- search over the repository ------------------------------------------------------------
@@ -260,7 +262,7 @@ Rules for the answer:
 
 REVIEW_SYSTEM = """You review a proposed repair of a broken reference in DITA documentation.
 
-You get the reference as the author wrote it (element, broken value, link text, the sentence around it) and the proposed target (file title, type, and for an element its type and text). When the repository still has an earlier version, you also get "broken_target_showed_before": what the reference pulled in or pointed at before the target was changed. That is the strongest evidence. A right repair shows the same thing, possibly reworded, split or moved; a target that only shares a name or a few words with the old one, or says something else, is wrong, however close its id is. Judge the meaning, not the wording: the same rule, limit or instruction said in other words is the same thing. When the old piece was split into several, the right one is the piece for the product or case the referencing topic is about. Decide whether a reader who follows the repaired reference lands on what the sentence promises, and for a content reference whether the pulled-in content fits the place it is pulled into.
+You get the reference as the author wrote it (element, broken value, link text, the sentence around it; when other places link to the same broken target, theirs too, since the repair goes to all of them) and the proposed target (file title, type, and for an element its type and text). When the repository still has an earlier version, you also get "broken_target_showed_before": what the reference pulled in or pointed at before the target was changed. That is the strongest evidence. A right repair shows the same thing, possibly reworded, split or moved; a target that only shares a name or a few words with the old one, or says something else, is wrong, however close its id is. Judge the meaning, not the wording: the same rule, limit or instruction said in other words is the same thing. When the old piece was split into several, the right one is the piece for the product or case the referencing topic is about. Decide whether a reader who follows the repaired reference lands on what the sentence promises, and for a content reference whether the pulled-in content fits the place it is pulled into.
 
 Reply with one JSON object and nothing else: {"agree": true or false, "reason": "<one sentence>"}""" + DATA_RULE
 
@@ -591,7 +593,7 @@ def describe_target(repo, ref, proposal):
 
 # ---- pipeline ------------------------------------------------------------------------------
 
-def review_proposal(repo, ref, proposal, backend, model):
+def review_proposal(repo, ref, proposal, backend, model, others=()):
     """What the reviewer agent says of one proposed target: {"agree": True, False or None, "reason"}.
     None: the reviewer could not be asked."""
     try:
@@ -600,6 +602,11 @@ def review_proposal(repo, ref, proposal, backend, model):
         asked = {"reference": {"element": ref["element"], "attribute": ref["attribute"], "broken_value": ref["value"],
                                "link_text": ref["link_text"], "sentence": ref["context"], "in_topic": ref["topic_title"]},
                  "proposed_target": describe_target(repo, ref, proposal)}
+        # The same target goes to every place that links to the broken one: the reviewer reads what
+        # they say too, not only the first place (2 Dec 2026, see other_places).
+        also = places_said(ref, others)[:OTHER_PLACES]
+        if also:
+            asked["same_broken_target_also_linked_from"] = also
         # What the reference showed before it broke, from the file's earlier version. Without it the
         # reviewer judged by the id and the sentence alone and took a decoy with a similar id for right
         # (hardeval.py, 15 Nov 2026).
@@ -649,10 +656,49 @@ def closest_piece(repo, ref, answer, tools, declined=()):
 DECLINED_CAVEAT = "An author said another target was not what this reference meant; this is what a new search found."
 
 
-def heal_one(repo, ref, backend, model, with_history, log, declined=(), should_stop=None):
+def places_said(ref, others):
+    """The other places of a broken target, one for each different sentence and link text than the
+    first place's: where, the link text and the sentence around it."""
+    seen, places = {(ref["context"] or "", ref["link_text"] or "")}, []
+    for other in others:
+        said = (other["context"] or "", other["link_text"] or "")
+        if said not in seen:
+            seen.add(said)
+            places.append({"file": other["file"], "in_topic": other["topic_title"], "link_text": other["link_text"],
+                           "sentence": other["context"]})
+    return places
+
+
+def others_needed(repo, ref, others):
+    """The other places, when nothing else shows what the broken target was. An earlier version that
+    shows it decides: given the sentences as well, the finder added a second key that only read well in
+    them ("How to share a private network in ."), and the per-reference chooser took it for 27 references
+    (planeval, 2 Dec 2026)."""
+    return () if text_at(repo, ref, ref["value"], previous=True) else others
+
+
+def other_places(ref, others, most=OTHER_PLACES):
+    """Task lines for the other places that link to the same broken target: where, the link text and
+    the sentence around each, one line per different sentence. The finder answers once for all of them,
+    so it reads every one (2 Dec 2026: given only the first place, "Refer to ...", it proposed a
+    troubleshooting topic for 8 links of which 6 said "power on")."""
+    lines = ["- in %s (topic \"%s\"): link text: %s; sentence around it: %s" % (
+        place["file"], place["in_topic"], place["link_text"] or "(none)", place["sentence"] or "(none)")
+        for place in places_said(ref, others)]
+    if not lines:
+        return []
+    more = len(lines) - most
+    return (["The same broken target is also linked from these places, and the target you propose replaces it "
+             "in every one of them, so choose what fits them all. What most of them say weighs more than one place "
+             "that says little. Do not add a candidate only because a sentence would read well with it:"]
+            + lines[:most] + (["- and %d more place%s" % (more, "" if more == 1 else "s")] if more > 0 else []))
+
+
+def heal_one(repo, ref, backend, model, with_history, log, declined=(), should_stop=None, others=()):
     """Stages 2 to 4 for one broken reference. declined: targets (new values) an author looked at
     and said are not it. They are not proposed again, the finder is told so, and whatever it finds
-    instead is shown to the author, not applied."""
+    instead is shown to the author, not applied. others: the other references to the same broken
+    target, whose sentences the finder reads too."""
     declined = set(declined or ())
     result = {"stage": None, "verdict": "none", "new_value": None, "confidence": "low", "reason": "", "caveat": "",
               "steps": [], "checks": [], "review": None, "candidates": []}
@@ -676,7 +722,7 @@ def heal_one(repo, ref, backend, model, with_history, log, declined=(), should_s
         "File it points at: %s" % (repo.split_target(ref)[0] if ref["attribute"] in refcheck.PATH_ATTRS else "(a key)"),
         "Link text: %s" % (ref["link_text"] or "(none)"),
         "Sentence around it: %s" % (ref["context"] or "(none)"),
-    ] + ([
+    ] + other_places(ref, others_needed(repo, ref, others)) + ([
         "An author already looked at these targets and said they are not what this reference meant: %s. "
         "Do not propose any of them. Find another target, or conclude that nothing replaces the old one." % "; ".join(
             "%s [%s]" % (target_label(repo, ref, value), value) for value in sorted(declined))] if declined else []))
@@ -721,7 +767,7 @@ def heal_one(repo, ref, backend, model, with_history, log, declined=(), should_s
                             if c["new_value"] not in declined]
 
     # Stage 4: reviewer.
-    result["review"] = review_proposal(repo, ref, answer, backend, model)
+    result["review"] = review_proposal(repo, ref, answer, backend, model, others_needed(repo, ref, others))
     agreed = result["review"]["agree"] is True
     result["checks"].append("reviewer agrees" if agreed else "reviewer does not agree" if result["review"]["agree"] is False else "reviewer gave no verdict")
     result["verdict"] = "fix" if (agreed and result["confidence"] == "high" and not result["caveat"]) else "review"
@@ -984,7 +1030,7 @@ def heal_repo(repo, backend="cli", model=None, limit=None, log=print, only=None)
         first = refs[0]
         started = time.time()
         log("  %s %s=\"%s\" (%s, %d uses)" % (first["element"], first["attribute"], first["value"][:60], first["reason"], len(refs)))
-        outcome = heal_one(repo, first, backend, model, with_history, log)
+        outcome = heal_one(repo, first, backend, model, with_history, log, others=refs[1:])
         outcome["seconds"] = round(time.time() - started)
         log("  => %s [%s] %s" % (outcome["verdict"], outcome["stage"], outcome["new_value"] or ""))
         uses = []
