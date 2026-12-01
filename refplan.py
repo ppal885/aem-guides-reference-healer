@@ -313,6 +313,20 @@ ACTIONS = ("repair_references", "repair_at_source", "ask_author", "leave_broken"
 # Decisions that hand a group to the author instead of changing it in the working copy.
 HANDED_OVER = ("ask_author", "leave_broken") + tuple(wayout.KINDS)
 
+
+# The line under the editor's "Checking broken references with AI…": what the author is waiting for, in
+# their words. Agent names and "groups" stay in the step list beside it (1 Dec 2026: "Planner is deciding:
+# ask author for 2 groups." read as the inside of the tool, and "1 groups" was wrong).
+def targets(count):
+    return "%d broken target%s" % (count, "" if count == 1 else "s")
+
+
+def decision_progress(action, count):
+    noun = "%d target%s" % (count, "" if count == 1 else "s")
+    if action in HANDED_OVER:
+        return "%s need%s your review" % (noun, "s" if count == 1 else "")
+    return "%s can be fixed automatically" % noun
+
 PLANNER_SYSTEM = """You are in charge of repairing the broken references of one DITA map. Other agents work for you.
 
 A clean-up of shared content broke many references: ids and keys were renamed, content was reworded, moved, merged or removed. Your job is to get as many references as possible pointing at the right thing again with as few and as safe edits as possible, and to hand the author a short, clear list of what only a person can decide.
@@ -980,7 +994,7 @@ class Session:
             group["known"] = {"new_value": None, "verdict": "none", "how": "planner", "caveat": "", "reason":
                               "Not looked at in this check: finder agents take the %d broken targets with the most "
                               "references per check. Run the check again to continue." % self.max_groups}
-        self.progress("Planner handed %d groups to finder agents. A reviewer agent checks each answer." % len(fresh))
+        self.progress("%s to check" % targets(len(fresh)))
         finished = []
         number = len(self.rounds)
         self.step("handed-%d" % number, "active", "Planner agent",
@@ -1130,7 +1144,7 @@ class Session:
             self._keep_second_opinion(repo, group)
             finished.append(group["id"])
             self.step(group["id"], "done", "Finder + reviewer", self._found(group))
-            self.progress("Finder and reviewer agents: %d of %d groups answered." % (len(finished), len(fresh)))
+            self.progress("Checked %d of %s" % (len(finished), targets(len(fresh))))
             return group
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
@@ -1400,7 +1414,7 @@ class Session:
         if action not in ACTIONS:
             return {"summary": "unknown decision", "error": "decision must be one of: %s" % ", ".join(ACTIONS)}
         accepted, rejected = [], {}
-        self.progress("Planner is deciding: %s for %d groups." % (action.replace("_", " "), len(args["group_ids"])))
+        self.progress(decision_progress(action, len(args["group_ids"])))
         for group_id in args["group_ids"]:
             group = self.current["groups"].get(group_id)
             problem = "no such group in this round" if not group else self._check_decision(group, action)
@@ -1450,7 +1464,7 @@ class Session:
     def tool_apply_and_recheck(self, args):
         current = self.current
         repo, groups = current["repo"], current["groups"]
-        self.progress("Planner is applying its plan to a working copy and checking again.")
+        self.progress("Checking the fixes once more…")
         number = len(self.rounds)
         self.step("recheck-%d" % number, "active", "Planner agent", "Applying the plan to a copy and scanning again")
         defaulted = [g for g in groups.values() if not g["decision"]]
