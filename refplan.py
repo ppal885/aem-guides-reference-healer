@@ -1897,8 +1897,8 @@ def _ask_planner(session, backend, model, log, progress):
     """Lets the planner agent settle what is open. Returns its steps."""
     groups = session.current["groups"]
     session.step("planner", "active", "Planner agent", "Reading the broken references and planning")
-    progress("Planner agent is reading %d broken references in %d groups." % (
-        sum(len(g["refs"]) for g in groups.values()), len(groups)))
+    refs = sum(len(g["refs"]) for g in groups.values())
+    progress("Found %d broken reference%s pointing to %s" % (refs, "" if refs == 1 else "s", targets(len(groups))))
     task = ("The map has %d broken references in %d groups. Repair what can be repaired safely and tell the author "
             "what is left. Start with overview." % (sum(len(g["refs"]) for g in groups.values()), len(groups)))
     with usage.as_agent("planner"):
@@ -2019,7 +2019,7 @@ def _plan_files(payload, backend="cli", model=None, log=print, progress=None, me
         raise ValueError("body must be a JSON object with a \"files\" list")
     started = time.time()
     progress = progress or (lambda text: None)
-    progress("Scanning %d files for broken references." % len(files))
+    progress("Looking for broken references in %d file%s…" % (len(files), "" if len(files) == 1 else "s"))
     stored = memory is None
     session = Session(files, backend, model, log, progress, load_memory() if stored else memory,
                       reported=payload.get("reported"), outside=payload.get("used_outside"), timeline=timeline,
@@ -2119,7 +2119,7 @@ def _plan_files(payload, backend="cli", model=None, log=print, progress=None, me
         kept = (session.cache or {}).get("summary") or {}
         if kept.get("for") == sorted(session.decided_keys):
             session.summary = kept["text"]
-    progress("Planner finished. Building the report.")
+    progress("Preparing the report…")
     session.finish_unfinished()
     if stored and session.cache is not None:
         merge_cache(CACHE_PATH, started_with, session.cache)
