@@ -278,6 +278,29 @@ def reviewer_model(backend, finder_model):
 
 # ---- stage 2: rules ------------------------------------------------------------------------
 
+# A name many files could have: "the only image.png in the repository" says little about which picture was meant.
+COMMON_NAME = re.compile(r"(image|img|picture|pic|photo|screenshot|screen|figure|fig|graphic|icon|untitled|new)"
+                         r"[-_ ]?\d*\.[a-z0-9]+$", re.I)
+
+
+def _same_name_doubt(ref, found):
+    """Why one file with the name is not proof, or "": the name is a common one, or the file is outside
+    the folder the topic belongs to (1 Dec 2026: the only image.png sat in another article's folder,
+    the rule said 100 and the planner rightly asked the author)."""
+    home = os.path.dirname(os.path.dirname(ref["file"].strip("/")))
+    far = bool(home) and not found.strip("/").startswith(home + "/")
+    doubts = (["the name is a common one"] if COMMON_NAME.match(os.path.basename(found)) else []) + \
+             (["it is in another folder (%s)" % os.path.dirname(found)] if far else [])
+    if not doubts:
+        return ""
+    return "Only one file has this name, but %s: open it and confirm it is the one meant here." % " and ".join(doubts)
+
+
+def _by_name(ref, proposal, reason):
+    """A repair to the one file with the name: sure, or for review when the name or place leaves doubt."""
+    doubt = _same_name_doubt(ref, proposal["target_path"])
+    return dict(proposal, reason=reason, **({"verdict": "review", "caveat": doubt} if doubt else {}))
+
 def rule_fix(repo, ref):
     """A repair that needs no model: there is exactly one thing the reference can mean."""
     if ref["reason"] == "file-missing" and ref["attribute"] in refcheck.PATH_ATTRS:
@@ -287,7 +310,8 @@ def rule_fix(repo, ref):
         if len(same_name) == 1:
             proposal = {"target_path": same_name[0], "topic_id": topic_id or "", "element_id": element_id or "", "key": ""}
             if resolves(repo, ref, proposal):
-                return dict(proposal, reason="The only file named %s in the repository is %s." % (os.path.basename(target), same_name[0]))
+                return _by_name(ref, proposal, "The only file named %s in the repository is %s." % (
+                    os.path.basename(target), same_name[0]))
         # A name that differs in case only (Setup.dita for setup.dita): the repository is case
         # sensitive, a person reads it as the same name. Only when one file has it.
         if not same_name:
@@ -295,7 +319,7 @@ def rule_fix(repo, ref):
             if len(same_case) == 1:
                 proposal = {"target_path": same_case[0], "topic_id": topic_id or "", "element_id": element_id or "", "key": ""}
                 if resolves(repo, ref, proposal):
-                    return dict(proposal, reason="The only file named %s, in any case, in the repository is %s." % (
+                    return _by_name(ref, proposal, "The only file named %s, in any case, in the repository is %s." % (
                         os.path.basename(target), same_case[0]))
     if ref["reason"] == "key-undefined":
         key, _, element_id = ref["value"].partition("/")
@@ -640,7 +664,8 @@ def heal_one(repo, ref, backend, model, with_history, log, declined=(), should_s
         result.update(stage="rule", verdict="fix" if sure else "review", new_value=new_value(repo, ref, quick),
                       confidence="high" if sure else "medium", reason=quick["reason"], caveat=quick.get("caveat", ""),
                       checks=["only one candidate exists", "rewritten reference resolves"])
-        result["candidates"] = [{"new_value": result["new_value"], "likelihood": 100, "why": quick["reason"]}]
+        # A rule's answer under review is not a certainty: "likely", as a finder's medium answer.
+        result["candidates"] = [{"new_value": result["new_value"], "likelihood": 100 if sure else 60, "why": quick["reason"]}]
         return result
 
     tools = Tools(repo)

@@ -94,5 +94,25 @@ class EdgeCases(unittest.TestCase):
         self.assertEqual(refheal.rule_fix(repo, repo.broken()[0])["target_path"], "d/images/panel.png")
 
 
+    def test_the_only_file_with_a_common_name_in_another_folder_is_for_review(self):
+        import refheal
+        files = [topic("/lib/A1/topics/a.dita", '<p><image href="../images/image.png"/></p>')]
+        repo = refcheck.Repo(files=files, assets=["/lib/B2/images/image.png"])
+        ref = repo.broken()[0]
+        quick = refheal.rule_fix(repo, ref)
+        self.assertEqual((quick["target_path"], quick["verdict"]), ("lib/B2/images/image.png", "review"))
+        self.assertIn("the name is a common one and it is in another folder (lib/B2/images)", quick["caveat"])
+        # Answered by the rule, no model: "likely" (60), not the 100 of a certain rule.
+        result = refheal.heal_one(repo, ref, "none", None, False, lambda *a: None)
+        self.assertEqual((result["verdict"], result["candidates"][0]["likelihood"]), ("review", 60))
+
+    def test_the_only_file_with_a_plain_name_near_the_topic_stays_sure(self):
+        import refheal
+        files = [topic("/lib/A1/topics/a.dita", '<p><image href="../images/Panel.png"/></p>')]
+        repo = refcheck.Repo(files=files, assets=["/lib/A1/pictures/panel.png"])
+        quick = refheal.rule_fix(repo, repo.broken()[0])
+        self.assertEqual((quick["target_path"], quick.get("verdict", "fix")), ("lib/A1/pictures/panel.png", "fix"))
+
+
 if __name__ == "__main__":
     unittest.main()
