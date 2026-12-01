@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="pause_backups"><title>Pause backups</title><shortdesc>Stop backups for a while without removing the computer.</shortdesc><taskbody><prereq><note>Paused computers are not backed up until you resume them.</note></prereq><steps><step><cmd>Click <uicontrol>Computers</uicontrol> and select the computer.</cmd></step><step><cmd>Please choose <uicontrol>Pause</uicontrol> and confirm.</cmd></step></steps></taskbody></task>

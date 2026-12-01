@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic PUBLIC "-//OASIS//DTD DITA Topic//EN" "topic.dtd">
+<topic id="schedule"><title>Backup schedule</title><shortdesc>When backups run.</shortdesc><body><p id="nightly">Backups run every night at 01:00 unless you choose another time.</p><p id="window">A backup that is still running at 06:00 stops and continues the next night.</p></body></topic>

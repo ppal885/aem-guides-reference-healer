@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic PUBLIC "-//OASIS//DTD DITA Topic//EN" "topic.dtd">
+<topic id="backup_states"><title>Backup states</title><body><p>A backup is scheduled, then running, then verified.</p><p><image href="../images/backup_states.png"><alt>backup_states.png</alt></image></p><p><image href="../images/divider.png"/></p></body></topic>

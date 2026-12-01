@@ -1,0 +1,12 @@
+{
+  "id-missing": "install.dita#install/open-installer -> start-installer and schedule.dita#schedule/nightly -> backup-schedule (same text): ready, in 4 topics each",
+  "wrong-content": "limits.dita#limits/max-size -> size-limit, and 2 TB became 5 TB: the author is asked (3 topics, conref and xref)",
+  "target-not-found": "restore_old.dita -> restore_files.dita (same text, new file): to review; legacy_agent.dita: content is gone",
+  "keyref-broken": "support-portal -> help-center, product-name -> product (keys renamed in the map), in 4 topics",
+  "conkeyref-broken": "shared-notes/data-loss -> overwrite-warning (same text): ready; shared-notes/retention: content is gone",
+  "reused-content": "common.dita#common/encryption -> security_text.dita#security_text/encryption-at-rest; common/prereqs -> common/before-you-start, in 4 topics",
+  "schematron": "notes without type, a table and figures without title, sections without id, bold in paragraphs, a long title and short description, Click and please: run with schematron/rules.sch",
+  "copied-text": "the power note, the network list and the support line are written out in 5 topics",
+  "alt-text": "console.png and restore_dialog.png have no alt (restore_dialog used twice), size_chart.png says 'chart', backup_states.png says its file name, divider.png is decorative",
+  "names": "Harbor Backup Agent written as HarborBackup agent, Harbour Backup Agent, Harbor-Backup, harbor backup"
+}

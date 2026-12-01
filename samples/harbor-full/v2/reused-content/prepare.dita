@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="prepare"><title>Prepare a computer for backup</title><shortdesc>What a computer needs before its first backup.</shortdesc><taskbody><prereq><ul conref="common.dita#common/prereqs"><li/></ul><p conref="common.dita#common/encryption"/></prereq><steps><step><cmd>Check the computer meets the requirements below.</cmd></step><step><cmd>Install the agent.</cmd></step></steps></taskbody></task>

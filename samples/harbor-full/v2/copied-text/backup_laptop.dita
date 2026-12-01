@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic PUBLIC "-//OASIS//DTD DITA Topic//EN" "topic.dtd">
+<topic id="backup_laptop"><title>Back up a laptop</title><shortdesc>Back up a laptop.</shortdesc><body><p>Laptops are backed up when they are on a network.</p><note type="important">Keep the computer on and connected to power until the first backup ends. A first backup can take several hours.</note><ul><li>Use a wired connection when you can.</li><li>Do not use a VPN that limits upload speed.</li><li>Allow traffic to backup.harbor.example on port 443.</li></ul><p>If a backup fails three times in a row, Harbor Backup sends an email to every administrator.</p></body></topic>

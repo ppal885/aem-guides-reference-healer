@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic PUBLIC "-//OASIS//DTD DITA Topic//EN" "topic.dtd">
+<topic id="common"><title>Common text</title><shortdesc>Text that several topics reuse.</shortdesc><body><p id="encryption">Backups are encrypted with AES-256 before they leave the computer.</p><ul id="prereqs"><li>An organisation account with the Backup admin role.</li><li>At least 2 GB of free disk space.</li></ul></body></topic>

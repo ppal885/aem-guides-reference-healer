@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic PUBLIC "-//OASIS//DTD DITA Topic//EN" "topic.dtd">
+<topic id="storage_plans"><title>Storage plans</title><shortdesc>What each plan includes.</shortdesc><body><p>Each plan includes a fixed amount of storage.</p><table><tgroup cols="2"><tbody><row><entry>Basic</entry><entry>1 TB</entry></row><row><entry>Business</entry><entry>10 TB</entry></row></tbody></tgroup></table><note>Storage that is not used is not carried over to the next month.</note></body></topic>

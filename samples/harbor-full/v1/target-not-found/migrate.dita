@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic PUBLIC "-//OASIS//DTD DITA Topic//EN" "topic.dtd">
+<topic id="migrate"><title>Move to a new computer</title><shortdesc>Take your files to a new computer.</shortdesc><body><p>Install the agent on the computer, then restore. See <xref href="restore_old.dita"/>.</p><p>Computers that still run version 3 must be upgraded first: <xref href="legacy_agent.dita"/>.</p></body></topic>

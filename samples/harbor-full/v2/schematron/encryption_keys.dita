@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic PUBLIC "-//OASIS//DTD DITA Topic//EN" "topic.dtd">
+<topic id="encryption_keys"><title>Manage encryption keys</title><shortdesc>Where the keys are and how to change them.</shortdesc><body><note>Keep a copy of the recovery key outside Harbor Backup.</note><p>Click <b>Keys</b> to see the key of each computer.</p><section><title>Rotate a key</title><p>A new key applies to backups made after the change.</p></section></body></topic>

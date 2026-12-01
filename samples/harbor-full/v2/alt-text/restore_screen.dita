@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="restore_screen"><title>Restore from the console</title><taskbody><steps><step><cmd>Select the computer and choose <uicontrol>Restore files</uicontrol>.</cmd></step><step><cmd>Choose the backup and where to restore to, then select <uicontrol>Restore</uicontrol>.</cmd><info><p><image href="../images/restore_dialog.png"/></p></info></step></steps></taskbody></task>

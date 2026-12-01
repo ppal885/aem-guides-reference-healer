@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic PUBLIC "-//OASIS//DTD DITA Topic//EN" "topic.dtd">
+<topic id="plan_server"><title>Plan a server backup</title><shortdesc>Choose what a server backs up.</shortdesc><body><p>Before you choose the folders, check how much they hold.</p><p conref="limits.dita#limits/max-size"/><p>For more, see <xref href="limits.dita#limits/max-size">the size limit</xref>.</p></body></topic>

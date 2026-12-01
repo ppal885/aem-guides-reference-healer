@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="restore_vm"><title>Restore a virtual machine</title><shortdesc>Put the virtual machine back as it was at the time of a backup.</shortdesc><taskbody><prereq><note conkeyref="shared-notes/data-loss"/></prereq><steps><step><cmd>Stop the virtual machine.</cmd></step><step><cmd>Choose the backup to restore and select <uicontrol>Restore</uicontrol>.</cmd></step><step><cmd>Start the virtual machine.</cmd></step></steps><result><note conkeyref="shared-notes/retention"/></result></taskbody></task>

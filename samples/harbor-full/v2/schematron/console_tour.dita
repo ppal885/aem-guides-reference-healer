@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic PUBLIC "-//OASIS//DTD DITA Topic//EN" "topic.dtd">
+<topic id="console_tour"><title>A tour of the Harbor Backup console for administrators who are new to the product</title><shortdesc>The console shows every computer, every backup and every restore, and it is where you change plans, add people, rotate keys, read reports and contact support when something does not work as it should.</shortdesc><body><p>Please sign in with an administrator account before you start the tour.</p><fig><image href="../images/console.png"><alt>The Harbor Backup console home page</alt></image></fig><section><title>Computers</title><p>The list shows every computer and its last backup.</p></section></body></topic>

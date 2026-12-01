@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic PUBLIC "-//OASIS//DTD DITA Topic//EN" "topic.dtd">
+<topic id="legacy_agent"><title>The legacy agent (version 3)</title><shortdesc>The agent before version 4.</shortdesc><body><p>Version 3 of the agent backs up to a local disk only.</p></body></topic>

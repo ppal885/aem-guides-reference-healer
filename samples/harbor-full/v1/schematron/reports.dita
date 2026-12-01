@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic PUBLIC "-//OASIS//DTD DITA Topic//EN" "topic.dtd">
+<topic id="reports"><title>Backup reports</title><shortdesc>Reports about backups that did not run.</shortdesc><body><p>The weekly report lists the computers that were not backed up.</p><section><title>Send the report</title><p>Choose who gets the report by email.</p></section><p>Use <b>Export</b> to save the report as a CSV file.</p></body></topic>

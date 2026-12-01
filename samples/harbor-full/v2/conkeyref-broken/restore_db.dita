@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="restore_db"><title>Restore a database backup</title><shortdesc>Put the database service back as it was at the time of a backup.</shortdesc><taskbody><prereq><note conkeyref="shared-notes/data-loss"/></prereq><steps><step><cmd>Stop the database service.</cmd></step><step><cmd>Choose the backup to restore and select <uicontrol>Restore</uicontrol>.</cmd></step><step><cmd>Start the database service.</cmd></step></steps><result><note conkeyref="shared-notes/retention"/></result></taskbody></task>
