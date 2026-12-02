@@ -15,6 +15,7 @@ A reference is reported with the reason it is broken:
     key-target-missing  the key is defined, but its target file does not exist
     type-mismatch       a conref points at an element of another type
 """
+import bisect
 import json
 import os
 import re
@@ -26,6 +27,8 @@ import xml.etree.ElementTree as ET
 TOPIC_TAGS = {"topic", "concept", "task", "reference", "glossentry", "glossgroup", "troubleshooting",
               "dita", "learningContent", "learningOverview", "learningSummary", "learningAssessment",
               "learningPlan", "generalTask"}
+# Any attr="value" written in a file: read once per file to give each reference its line.
+ATTR_VALUE = re.compile(r"(?<![\w:.-])([\w:.-]+)\s*=\s*([\"'])\s*(.*?)\s*\2", re.S)
 SKIP_DIRS = {"node_modules", "out", "build", "target", "temp"}
 # A task's prereq, postreq, result and example hold text without a <p> as often as with one: without
 # them a link there had no sentence at all (2 Dec 2026: "For parts information, refer to" in a prereq of a customer topic).
@@ -369,7 +372,7 @@ class Repo:
 
     def _collect_refs(self, rel, raw, tree):
         lines = raw.splitlines()
-        places, seen = {}, {}
+        places, seen, written = {}, {}, {}
 
         def line_of(attr, value):
             """The line of this reference itself: the nth attr="value" of the file for its nth
@@ -377,9 +380,20 @@ class Repo:
             value anywhere was taken before: 378 of 2,343 references of the DITA-OT docs and 738 of
             3,726 of the OASIS source got another line (24 Nov 2026), "markdown" the line of a
             <codeph>markdown</codeph>."""
+            if not written:
+                # Every attr="value" of the file, read once. A search of the whole file for each value
+                # took 188 of the 200 seconds of reading an export of 57,782 files (2 Dec 2026): a map
+                # with thousands of entries was searched thousands of times.
+                ends = [i for i, c in enumerate(raw) if c == "\n"]
+                for m in ATTR_VALUE.finditer(raw):
+                    written.setdefault((m.group(1), m.group(3)), []).append(bisect.bisect_right(ends, m.start()) + 1)
+                written[None] = []
             if (attr, value) not in places:
-                pattern = r"(?<![\w:.-])%s\s*=\s*([\"'])\s*%s\s*\1" % (re.escape(attr), re.escape(value))
-                places[(attr, value)] = [raw.count("\n", 0, m.start()) + 1 for m in re.finditer(pattern, raw)]
+                if value == value.strip():
+                    places[(attr, value)] = written.get((attr, value), [])
+                else:   # spaces at the ends of the value itself: the one-value search, as before
+                    pattern = r"(?<![\w:.-])%s\s*=\s*([\"'])\s*%s\s*\1" % (re.escape(attr), re.escape(value))
+                    places[(attr, value)] = [raw.count("\n", 0, m.start()) + 1 for m in re.finditer(pattern, raw)]
             n = seen.get((attr, value), 0)
             seen[(attr, value)] = n + 1
             found = places[(attr, value)]

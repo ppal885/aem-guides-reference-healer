@@ -96,6 +96,16 @@ class ConrefendBesideAKeyAndLines(unittest.TestCase):
                          [("nokey", 1), ("nokey", 3), ("nokey2", 4)])
 
 
+    def test_lines_with_other_quotes_spaces_and_attributes_between(self):
+        # Each file is read once for all its attr="value" (2 Dec 2026: 3 s instead of 197 s on 57,782
+        # files); the lines are the ones the search per value gave.
+        body = ("<p><xref href='gone.dita'/></p>\n<p><xref scope=\"local\" href = \" gone.dita \"/></p>\n"
+                '<p title="href=gone.dita">x</p>\n<p><xref\n href="gone.dita"/></p>')
+        r = repo(("GUID-a", "/d/a.dita", TOPIC % body))
+        self.assertEqual([(ref["value"], ref["line"]) for ref in r.broken()],
+                         [("gone.dita", 1), ("gone.dita", 2), ("gone.dita", 5)])
+
+
 class ARootMapsKeyWinsOverItsSubmaps(unittest.TestCase):
     """A key that a root map defines again overrides its submap's definition, in whatever order
     the files come (24 Nov 2026: the submap read first won and the key was reported broken)."""
@@ -1623,6 +1633,40 @@ class ACancelledCheckStopsItsAgents(unittest.TestCase):
         self.assertEqual((first.at_limit(), second.at_limit()), (True, False))
 
 
+class ACheckStopsAtItsTimeLimit(unittest.TestCase):
+    """2 Dec 2026: a customer check took 1,032 s; AEM stops waiting at 600 s and showed an empty report."""
+
+    def session(self, time_limit):
+        files = [{"id": "GUID-t", "path": "/d/t.dita", "previous": [], "xml": TOPIC % '<note conref="GUID-lib.dita#lib/gone"/>'},
+                 {"id": "GUID-lib", "path": "/d/lib.dita", "previous": [], "xml": '<topic id="lib"><title>L</title></topic>'}]
+        return refplan.Session(files, log=lambda message: None, token_budget=0, time_limit=time_limit)
+
+    def test_before_the_limit_the_check_goes_on(self):
+        self.assertFalse(self.session(420).at_limit())
+        self.assertFalse(self.session(0).at_limit())     # 0: no time limit
+
+    def test_past_the_limit_no_finder_starts_and_the_report_says_why(self):
+        session = self.session(420)
+        session.started -= 421
+        self.assertTrue(session.at_limit())
+        started = []
+        original = refplan.agentloop.run
+        refplan.agentloop.run = lambda *args, **kwargs: started.append(1) or (None, [], "stopped")
+        try:
+            session.tool_investigate({"group_ids": ["all"]})
+        finally:
+            refplan.agentloop.run = original
+        self.assertEqual(started, [])
+        self.assertTrue(any("this check reached its time limit of 7 minutes; their finder agents did not start" in line
+                            for line in session.plan), session.plan)
+        group = next(iter(session.rounds[-1]["groups"].values()))
+        self.assertEqual(group["known"]["reason"],
+                         "Not looked at in this check: it reached its time limit of 7 minutes. Run the check again to continue.")
+
+    def test_the_default_leaves_aem_time_for_the_planner(self):
+        self.assertTrue(0 < refplan.TIME_LIMIT < 600)
+
+
 class FirstGuessAndPlannerAtTheLimit(unittest.TestCase):
     """25 Nov 2026, the DITA-OT docs: 8 finders started on a flat guess of 7,000 each and spent 43,000 to
     60,000, and the planner went on after the limit; the check spent about 470,000 of 300,000."""
@@ -1701,6 +1745,82 @@ class TokenLimitKeepsRoomForThePlanner(unittest.TestCase):
         self.assertEqual(cache[refplan.PLANNER_CLOSING_KEY + "|"]["spent"], 4500)
 
 
+class TheFirstFindersLearnWhatAFinderCosts(unittest.TestCase):
+    """2 Dec 2026, two customer exports with no saved answers: on a guess from the length of the files
+    (165,456 a finder where one spent 72,726) 1 finder of 30 started; on the other, 8 started at once on a
+    guess, reached the limit together and all 8 were stopped at their 5th or 6th call with nothing."""
+
+    def session(self, groups, budget, cache=None):
+        lib = '<topic id="lib"><title>Lib</title><body><note id="kept">Kept.</note></body></topic>'
+        refs = "".join('<ph conref="GUID-lib.dita#lib/gone%d"/>' % i for i in range(groups))
+        files = [{"id": "GUID-lib", "path": "/d/lib.dita", "xml": lib, "previous": []},
+                 {"id": "GUID-t1", "path": "/d/t1.dita", "previous": [],
+                  "xml": '<topic id="t1"><title>T1</title><body><p>%s</p></body></topic>' % refs}]
+        return refplan.Session(files, log=lambda message: None, token_budget=budget, cache=cache)
+
+    @staticmethod
+    def answer():
+        return {"new_value": None, "verdict": "none", "candidates": [], "reason": "x", "caveat": "", "review": None}
+
+    def test_what_the_first_finders_spent_replaces_a_guess_from_the_files(self):
+        session, started = self.session(10, 150000), []
+
+        def finder(*args, **kwargs):
+            started.append(1)
+            usage.note(True, 10000, 0)
+            return self.answer()
+        with mock.patch.object(refplan, "FINDER_TOKENS", 200000), mock.patch.object(refplan, "PLANNER_CLOSING_TOKENS", 0), \
+                mock.patch.object(refplan.refheal, "heal_one", side_effect=finder), \
+                mock.patch.object(refplan.concurrent.futures, "ThreadPoolExecutor", lambda max_workers: _OneAtATime()):
+            session.tool_investigate({"group_ids": list(session.current["groups"])})
+        # Guessed 200,000 a finder: none fitted under 150,000. They spent 10,000 each: all 10 start.
+        self.assertEqual(len(started), 10)
+        self.assertTrue(any("10 finder agents started" in line for line in session.plan), session.plan)
+
+    def test_a_known_cost_is_used_as_before(self):
+        session, started = self.session(10, 150000, cache={refplan.FINDER_TOKENS_KEY + "|": {"average": 200000}}), []
+        with mock.patch.object(refplan, "PLANNER_CLOSING_TOKENS", 0), \
+                mock.patch.object(refplan.refheal, "heal_one", side_effect=lambda *a, **k: started.append(1) or self.answer()), \
+                mock.patch.object(refplan.concurrent.futures, "ThreadPoolExecutor", lambda max_workers: _OneAtATime()):
+            session.tool_investigate({"group_ids": list(session.current["groups"])})
+        self.assertEqual(started, [])
+
+    def test_two_run_at_first_and_one_more_for_each_that_ended(self):
+        session, lock, seen, running = self.session(5, 0), threading.Lock(), [], {"now": 0, "ended": 0}
+
+        def finder(*args, **kwargs):
+            with lock:
+                running["now"] += 1
+                seen.append((running["now"], running["ended"]))
+            time.sleep(0.2)
+            with lock:
+                running["now"] -= 1
+                running["ended"] += 1
+            return self.answer()
+        with mock.patch.object(refplan.refheal, "heal_one", side_effect=finder):
+            session.tool_investigate({"group_ids": list(session.current["groups"])})
+        self.assertEqual(len(seen), 5)
+        # 2 at first, then one more for each finder that has ended: never more running than that.
+        self.assertTrue(all(now <= ended + 2 for now, ended in seen), seen)
+        self.assertEqual(seen[:2], [(1, 0), (2, 0)])
+
+    def test_a_finder_near_its_end_is_stopped_only_when_the_limit_is_really_spent(self):
+        session, answers = self.session(1, 100000, cache={refplan.FINDER_TOKENS_KEY + "|": {"average": 60000}}), []
+
+        def finder(*args, **kwargs):
+            stop = kwargs["should_stop"]
+            usage.note(True, 50000, 0)      # 50,000 spent, counted to spend 50,000 more: 100,000 projected
+            answers.extend(stop() for _ in range(5))
+            usage.note(True, 50000, 0)      # really spent now
+            answers.append(stop())
+            return self.answer()
+        with mock.patch.object(refplan, "PLANNER_CLOSING_TOKENS", 0), \
+                mock.patch.object(refplan.refheal, "heal_one", side_effect=finder):
+            session.tool_investigate({"group_ids": list(session.current["groups"])})
+        # Calls 1 to 4: stopped on the projection; call 5: nearly done, goes on; then the limit is spent.
+        self.assertEqual(answers, [True, True, True, True, False, True])
+
+
 class TokenLimitCountsARunningFinderOnce(unittest.TestCase):
     """A finder still running counts in all at the larger of what it has spent and the guess, and what
     it has spent is counted once: it is already in the check's tokens. Counted twice, a customer check
@@ -1712,7 +1832,9 @@ class TokenLimitCountsARunningFinderOnce(unittest.TestCase):
         files = [{"id": "GUID-lib", "path": "/d/lib.dita", "xml": lib, "previous": []},
                  {"id": "GUID-t1", "path": "/d/t1.dita", "previous": [],
                   "xml": '<topic id="t1"><title>T1</title><body><p>%s</p></body></topic>' % refs}]
-        session = refplan.Session(files, log=lambda message: None, token_budget=budget)
+        # What a finder costs is known from an earlier check: the first finders do not start to learn it.
+        session = refplan.Session(files, log=lambda message: None, token_budget=budget,
+                                  cache={refplan.FINDER_TOKENS_KEY + "|": {"average": guess}})
         started, spent, gate = [], threading.Event(), threading.Event()
 
         def finder(*args, **kwargs):

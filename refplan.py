@@ -250,6 +250,13 @@ MAX_GROUPS = int(os.environ.get("REFHEAL_MAX_GROUPS", "40"))
 # 0: no limit. A first check took about 7,000 tokens per broken target, so the default lets
 # about 40 targets through, as MAX_GROUPS does.
 TOKEN_BUDGET = int(os.environ.get("REFHEAL_TOKEN_BUDGET", "300000"))
+# How long one check may run, in seconds from its start. AEM waits 10 minutes for the answer
+# (HttpReferenceRepairAdvisor READ_TIMEOUT_MS) and then reports the broken references without repairs:
+# a customer check of 57,782 files took 1,032 s after its saved finder answers expired (2 Dec 2026), so
+# AEM showed nothing and the whole check was spent for nothing. At this limit the finders running finish
+# with what they found and the ones not started wait for the next check, as at the cost limit; the rest
+# of the 10 minutes is left for the planner's last steps. 0: no limit.
+TIME_LIMIT = int(os.environ.get("REFHEAL_TIME_LIMIT", "420"))
 # Broken targets that nothing in the files names (a GUID file name, no link text, nothing in a previous
 # version) are not sent to finder agents unless this is set: on a customer export (20 Nov 2026) they
 # were 2,259 of 2,280 targets, and agents could only guess from the sentence around them.
@@ -295,6 +302,19 @@ def is_cancelled(map_path, started):
     with _CANCEL_LOCK:
         return _CANCELLED_MAPS.get(map_path or "", float("-inf")) > started
 PLANNER_CLOSING_KEY = "planner-closing-tokens"
+# When no earlier check of the content says what a finder spends, this many start first, and one more
+# may run for each finder that has ended: what the ended ones really spent, not a guess from the length
+# of the files, decides how many more fit under the limit. The cheap finders end first (2 Dec 2026: the
+# first two 4,891 and 7,398, the next ones 25,000 to 68,000), so 8 started after the first two took a
+# check to 380,149 of 300,000; the number running grows only as the costly ones are seen. On a customer export with long topics (2 Dec 2026, 20,681 characters a file) the
+# guess was 165,456 a finder where one spent 72,726, so 1 finder of 30 started; on another, 8 started on
+# a guess of about 30,000 at once, reached the limit together and all 8 stopped with nothing.
+FIRST_FINDERS = 2
+# A finder that has made this many model calls (of refheal.MAX_TOOL_CALLS) goes on to its answer when
+# the finders running are only projected to reach the limit; it stops only when the finders' part of the
+# limit is really spent. Stopped at their 5th to 6th call, 8 finders that had spent about 140,000 all
+# ended without a target (2 Dec 2026).
+FINISH_AFTER_CALLS = 5
 OVERVIEW_PAGE_CHARS = 14000   # one overview page, under agentloop.MAX_RESULT_CHARS (16,000)
 # decide and apply_and_recheck name at most this many group ids and give the full count. Every
 # tool result is sent again with each later planner call; on a map with 2,298 groups the full
@@ -519,12 +539,19 @@ def _key_definitions(map_xml):
     return sorted(found)
 
 
+def _duration(seconds):
+    """420 -> "7 minutes", 90 -> "90 seconds"."""
+    if seconds % 60 == 0 and seconds >= 120:
+        return "%d minutes" % (seconds // 60)
+    return "%d seconds" % seconds
+
+
 class Session:
     """The planner's working copy and the tools it acts through."""
 
     def __init__(self, files, backend="cli", model=None, log=print, progress=None, memory=None, reported=None,
                  outside=None, timeline=None, cache=None, max_groups=None,
-                 choose=None, assets=None, missing=None, token_budget=None, trace_all=None, map_path=None):
+                 choose=None, assets=None, missing=None, token_budget=None, trace_all=None, map_path=None, time_limit=None):
         self.backend, self.model, self.log = backend, model, log
         self.map_path = map_path or None        # the map checked: an author's answer applies without asking only there
         self.said_cancelled = False             # the author cancelled this check (cancelled())
@@ -533,6 +560,8 @@ class Session:
         self.average_file = sum(lengths) / len(lengths) if lengths else 0   # characters: what a finder reads
         self.trace_all = TRACE_ALL if trace_all is None else trace_all
         self.token_budget = TOKEN_BUDGET if token_budget is None else token_budget
+        self.time_limit = TIME_LIMIT if time_limit is None else time_limit
+        self.said_out_of_time = False           # this check reached its time limit (out_of_time())
         self.token_mark = usage.position()      # the tokens of this check are counted from here
         self.over_budget = []                   # groups whose finder did not start: the limit was reached
         self.unanswered = []                    # groups whose finder's model calls failed
@@ -645,8 +674,24 @@ class Session:
                 self.cache[self._mine(PLANNER_CLOSING_KEY)] = {"when": time.time(), "spent": round(spent)}
 
     def at_limit(self):
-        """Whether this check has spent its whole limit, or the author cancelled it."""
-        return self.cancelled() or (bool(self.token_budget) and usage.cost_since(self.token_mark) >= self.token_budget)
+        """Whether this check has spent its whole limit or time, or the author cancelled it."""
+        return self.cancelled() or self.out_of_time() or (
+            bool(self.token_budget) and usage.cost_since(self.token_mark) >= self.token_budget)
+
+    def out_of_time(self):
+        """Whether this check has run for its whole time limit (TIME_LIMIT)."""
+        if not self.said_out_of_time and self.time_limit and time.monotonic() - self.started >= self.time_limit:
+            self.said_out_of_time = True
+            self.log("time limit reached: %d s since the check started" % self.time_limit)
+        return self.said_out_of_time
+
+    def _limit_reached(self):
+        """Which limit stopped this check's finders, in the words of the report."""
+        if self.said_cancelled:
+            return "the check was cancelled"
+        if self.said_out_of_time:
+            return "this check reached its time limit of %s" % _duration(self.time_limit)
+        return "this check reached its limit of %s in cost terms" % format(self.token_budget, ",")
 
     def cancelled(self):
         """Whether the author cancelled this check in AEM (POST /cancel)."""
@@ -661,10 +706,14 @@ class Session:
         another's (25 Nov 2026: the large sample's 9,900 a finder was the guess for any map)."""
         return "%s|%s" % (key, self.map_path or "")
 
+    def finder_cost_known(self):
+        """What a finder spent on average in this map's last check, or None."""
+        return ((self.cache or {}).get(self._mine(FINDER_TOKENS_KEY)) or {}).get("average")
+
     def finder_first_guess(self):
         """What one finder is guessed to spend before any finder of this check is done: what a finder
         spent on average in this map's last check, else a guess from the length of its files."""
-        known = ((self.cache or {}).get(self._mine(FINDER_TOKENS_KEY)) or {}).get("average")
+        known = self.finder_cost_known()
         if known:
             return known
         return max(FINDER_TOKENS, round(FINDER_TOKENS_PER_BYTE * self.average_file))
@@ -1010,12 +1059,15 @@ class Session:
             self.step(group["id"], "waiting", "Finder agent", "%s: waiting" % self._short(group))
 
         # finders running, finished with an answer, and what those spent; ended: finished in any way
-        running = {"now": 0, "done": 0, "spent": 0, "ended": 0}
+        running = {"now": 0, "done": 0, "spent": 0, "ended": 0, "started": 0, "most": 0}
         started_at = {}     # thread of a finder still running -> usage.position() when it started
+        calls = {}          # thread of a finder still running -> its model calls so far (asked by at_limit)
+        turn = threading.Condition(self.count_lock)     # a finder ended: one waiting to start may look again
         # Before any finder of this check is done: what a finder spent on average in an earlier check of
         # this content, else FINDER_TOKENS. On long topics a finder spent about 30,000, not 7,000, and
         # 8 finders started on the low guess took a 300,000 limit to 373,000.
         first_guess = self.finder_first_guess()
+        guessed = not self.finder_cost_known()     # from the length of the files: FIRST_FINDERS learn it
         # The planner still decides and checks again after the finders: that part of the limit is kept
         # for it. At most half the limit, so a small limit still lets finders start.
         reserve = min(self.planner_closing(), self.token_budget // 2)
@@ -1040,27 +1092,54 @@ class Session:
 
         def finder_guess():
             """What one finder will likely spend in all: the average of the finders done in this check,
-            and never less than first_guess. Called with count_lock held."""
-            return max(running["spent"] / running["done"], first_guess) if running["done"] else first_guess
+            and never less than first_guess. When first_guess is only a guess from the length of the files,
+            what the finders done really spent replaces it: the most one of them spent, since the cheap ones
+            end first. Called with count_lock held."""
+            if not running["done"]:
+                return first_guess
+            if guessed:
+                return max(running["spent"] / running["done"], running["most"])
+            return max(running["spent"] / running["done"], first_guess)
+
+        def learning():
+            """While what a finder costs is only guessed, FIRST_FINDERS run at first and one more for each
+            finder that has ended: a finder waits while that many are running. Called with count_lock held."""
+            return guessed and running["now"] >= running["ended"] + FIRST_FINDERS
 
         def at_limit():
             """Whether the finders still running would take the check past its limit, the planner's part
             kept: each then finishes with what it found (agentloop should_stop). It was the limit itself,
             so the finders running then spent their whole rest past it (26 Nov 2026: OASIS at 359,000)."""
-            if self.cancelled():
+            with self.count_lock:
+                me = threading.get_ident()
+                calls[me] = calls.get(me, 0) + 1
+                made = calls[me]
+            if self.cancelled() or self.out_of_time():
                 return True
             if not self.token_budget:
                 return False
             with self.count_lock:
+                if usage.cost_since(self.token_mark) >= self.token_budget - reserve:
+                    return True         # the finders' part is really spent
+                if made >= FINISH_AFTER_CALLS:
+                    return False        # nearly done: it finishes, it is not stopped on a projection
                 return projected_unlocked() >= self.token_budget - reserve
 
         def run(group):
             with self.count_lock:
+                while learning() and not (self.cancelled() or self.out_of_time()):
+                    turn.wait(timeout=2)
                 projected = projected_unlocked() if self.token_budget else 0
                 # The finder about to start counts too: without it the last one started just under the
                 # limit and took a customer check to 316,935 of 300,000 (21 Nov 2026), about one finder over.
-                over = self.cancelled() or (bool(self.token_budget)
-                                            and projected + finder_guess() > self.token_budget - reserve)
+                if guessed and running["started"] < FIRST_FINDERS:
+                    # One of the first finders, which learn what a finder costs: it starts unless the
+                    # finders' part of the limit is already spent. On a guess alone, 1 of 30 started.
+                    over = self.cancelled() or self.out_of_time() or (bool(self.token_budget) and
+                                                                      usage.cost_since(self.token_mark) >= self.token_budget - reserve)
+                else:
+                    over = self.cancelled() or self.out_of_time() or (bool(self.token_budget)
+                                                and projected + finder_guess() > self.token_budget - reserve)
                 if over and not running.get("held"):
                     # The first finder held back: what the limit was made of, to see which part stops it.
                     running["held"] = True
@@ -1074,14 +1153,16 @@ class Session:
                                  format(reserve, ","), format(self.token_budget, ",")))
                 if not over:
                     running["now"] += 1
+                    running["started"] += 1
                     started_at[threading.get_ident()] = usage.position()
+                    calls[threading.get_ident()] = 0
             if over:
                 group["known"] = {"new_value": None, "verdict": "none", "how": "planner", "caveat": "", "reason":
-                                  "Not looked at in this check: it reached its limit of %s in cost terms. Run the check "
-                                  "again to continue." % format(self.token_budget, ",")}
+                                  "Not looked at in this check: %s. Run the check again to continue." % (
+                                      self._limit_reached().replace("this check", "it", 1))}
                 with self.count_lock:
                     self.over_budget.append(group)
-                self.step(group["id"], "done", "Planner agent", "%s: waits for the next check (token limit)" % self._short(group))
+                self.step(group["id"], "done", "Planner agent", "%s: waits for the next check (limit reached)" % self._short(group))
                 return group
             self.step(group["id"], "active", "Finder agent", "%s: searching files, ids, keys and the previous version"
                       % self._short(group))
@@ -1100,8 +1181,11 @@ class Session:
                     if outcome is not None and not outcome.get("failed") and spent:
                         running["done"] += 1
                         running["spent"] += spent
+                        running["most"] = max(running["most"], spent)
                     running["ended"] += 1
                     ended = running["ended"]
+                    calls.pop(threading.get_ident(), None)
+                    turn.notify_all()
                 # Whether the finders that end late are the costly ones, which the average of the finished
                 # ones does not yet know about: one line per finder in the sidecar log.
                 self.log("finder %d done: %s in cost terms, after %d s" % (
@@ -1112,12 +1196,12 @@ class Session:
             if outcome.get("over_limit"):
                 # Stopped at the check's limit before it answered: like a finder that did not start.
                 group["known"] = {"new_value": None, "verdict": "none", "how": "planner", "caveat": "", "reason":
-                                  "Not looked at in this check: it reached its limit of %s in cost terms. Run the check "
-                                  "again to continue." % format(self.token_budget, ",")}
+                                  "Not looked at in this check: %s. Run the check again to continue." % (
+                                      self._limit_reached().replace("this check", "it", 1))}
                 group["stopped_midway"] = True
                 with self.count_lock:
                     self.over_budget.append(group)
-                self.step(group["id"], "done", "Finder agent", "%s: stopped at the token limit" % self._short(group))
+                self.step(group["id"], "done", "Finder agent", "%s: stopped at the check's limit" % self._short(group))
                 return group
             if outcome.get("failed"):
                 # The model did not answer: not a finding, so not "not found"; it waits for the next check.
@@ -1137,7 +1221,7 @@ class Session:
                 group["stopped_midway"] = True
                 with self.count_lock:
                     self.over_budget.append(group)
-                self.step(group["id"], "done", "Finder agent", "%s: stopped at the token limit" % self._short(group))
+                self.step(group["id"], "done", "Finder agent", "%s: stopped at the check's limit" % self._short(group))
                 return group
             group["known"] = {"new_value": outcome["new_value"], "verdict": outcome["verdict"], "how": "finder",
                               "candidates": outcome["candidates"], "searched": searched,
@@ -1167,13 +1251,12 @@ class Session:
         if fresh and self.token_budget:
             self.plan.append("Limit for this check: %s in cost terms (cached input a tenth, output five times), "
                              "counting the finders still running; %s started." % (
-                format(self.token_budget, ","), _count(len([g for g in fresh if g not in self.over_budget]), "finder agent")))
+                format(self.token_budget, ","), _count(running["started"], "finder agent")))
         stopped = [g for g in fresh if g in self.over_budget]
         # Their finder did not start, or started and was told to finish before it found a target.
         not_started = [g for g in stopped if not g.get("stopped_midway")]
         midway = [g for g in stopped if g.get("stopped_midway")]
-        why = "the check was cancelled" if self.said_cancelled else \
-            "this check reached its limit of %s in cost terms" % format(self.token_budget, ",")
+        why = self._limit_reached()
         for groups, what in ((not_started, "their finder agents did not start"),
                              (midway, "their finder agents were stopped before they found a target")):
             if groups:
