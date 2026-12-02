@@ -86,6 +86,9 @@ INLINE = {"ph", "b", "i", "u", "sup", "sub", "tt", "line-through", "overline", "
           "synph", "shortcut", "indexterm", "fn"}
 
 
+LEAD_CHARS = 1200   # how much of a topic's text its index keeps (_index)
+
+
 def text_of(el, limit=200):
     """The text a reader sees in an element, on one line. Blocks are kept apart by a space: the
     text used to be joined as it stands in the file, which ran a title into the paragraph after
@@ -289,6 +292,10 @@ class Repo:
         entry = {"title": "", "tag": local(tree.tag), "topics": {}, "elements": {}, "copies": {}}
         title = next((e for e in tree.iter() if local(e.tag) in ("title", "glossterm")), None)
         entry["title"] = text_of(title) if title is not None else ""
+        # The start of what a topic says, for a reviewer who would otherwise judge it by its title alone
+        # (2 Dec 2026: "Power On - Inspect the customer power receptacles ..." was agreed to as the topic
+        # that powers on the system; its text keeps the cache switches off).
+        entry["text"] = "" if rel.endswith(".ditamap") else text_of(tree, LEAD_CHARS)
 
         def walk(el, topic_id):
             name = local(el.tag)
@@ -405,6 +412,9 @@ class Repo:
 
         def walk(el, location, block, topic_id, conditions=()):
             counts = {}
+            # A map entry's neighbours: the entries before and after it under the same parent.
+            entries = [c for c in el if in_map and local(c.tag) and local(c.tag) not in MAP_INLINE and c.get("href")]
+            position = {id(c): n for n, c in enumerate(entries)}
             for child in el:
                 name = local(child.tag)
                 if not name:
@@ -437,6 +447,12 @@ class Repo:
                         # A conrefend beside a conkeyref: the key names its file and topic (DITA 1.3).
                         "with_key": (child.get("conkeyref") or "").strip() if attr == "conrefend" else "",
                     })
+                    if id(child) in position and attr == "href":
+                        at = position[id(child)]
+                        self.refs[-1]["map_neighbours"] = {
+                            side: {"href": sib.get("href").strip(), "navtitle": entry_title(sib)}
+                            for side, sib in (("before", entries[at - 1] if at else None),
+                                              ("after", entries[at + 1] if at + 1 < len(entries) else None)) if sib is not None}
                 walk(child, child_location, child_block, child_topic, child_conditions)
 
         root_topic = tree.get("id") if local(tree.tag) in TOPIC_TAGS else None

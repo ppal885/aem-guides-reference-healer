@@ -466,6 +466,46 @@ class OneTargetForManyPlaces(unittest.TestCase):
         self.assertTrue(refheal.has_evidence(repo, ref, "GUID-a.dita"))
         self.assertFalse(refheal.has_evidence(repo, ref, "GUID-b.dita"))
 
+    def test_a_pictures_old_name_is_not_evidence_a_topics_is(self):
+        # 2 Dec 2026: AEM knew the missing picture as "conref.gif"; the reviewer rejected cables for a panel
+        # display, and the name kept it on show for 18 references.
+        body = ('<p>Display shows:</p><image alt="Panel displays A" href="GUID-87.gif"/>'
+                '<p>See <xref href="billing_overview.dita"/>.</p>')
+        files = [{"id": "GUID-t", "path": "/d/t.dita", "xml": TOPIC % body},
+                 {"id": "GUID-c", "path": "/d/f2c01233.gif"}]
+        repo = refcheck.Repo(files=[files[0]], assets=[files[1]], missing={"GUID-87.gif": "/old/conref.gif"})
+        refs = {r["value"]: r for r in repo.broken()}
+        self.assertFalse(refheal.readable_old_name(repo, refs["GUID-87.gif"]))
+        self.assertFalse(refheal.has_evidence(repo, refs["GUID-87.gif"], "GUID-c.gif"))
+        self.assertTrue(refheal.readable_old_name(repo, refs["billing_overview.dita"]))
+
+    def test_the_reviewer_reads_the_topic_and_where_a_broken_map_entry_sits(self):
+        # 2 Dec 2026: "Powering on the system" was given the map entry just before it, whose title
+        # says "Power On" and whose text keeps the cache switches off; the reviewer saw the title only.
+        ditamap = ('<map><title>M</title><topicref href="GUID-a.dita" navtitle="Connect power"/>'
+                   '<topicref href="GUID-gone.dita" navtitle="Powering on the system"/>'
+                   '<topicref href="GUID-b.dita"/></map>')
+        files = [{"id": "GUID-m", "path": "/d/m.ditamap", "xml": ditamap},
+                 {"id": "GUID-a", "path": "/d/a.dita", "xml": '<topic id="a"><title>Power On - connect the cords</title>'
+                                                              '<body><p>Keep the cache switches off.</p></body></topic>'},
+                 {"id": "GUID-b", "path": "/d/b.dita", "xml": '<topic id="b"><title>Powering on after a repair</title></topic>'}]
+        repo = refcheck.Repo(files=files)
+        ref = next(iter(repo.broken()))
+        self.assertEqual(ref["map_neighbours"], {"before": {"href": "GUID-a.dita", "navtitle": "Connect power"},
+                                                 "after": {"href": "GUID-b.dita", "navtitle": ""}})
+        shown = refheal.describe_target(repo, ref, {"target_path": "d/a.dita", "topic_id": "a", "element_id": ""})
+        self.assertIn("Keep the cache switches off.", shown["text"])
+        self.assertEqual(refheal.map_neighbours(repo, ref, (), "d/a.dita"),
+                         {"entry_before": "Connect power", "proposed_target_is_the_entry_before": True,
+                          "entry_after": "Powering on after a repair"})
+        asked = []
+        with mock.patch("sidecar.call_model", side_effect=lambda system, user, model=None: asked.append(json.loads(user)) or {"agree": False}):
+            # The real reviewer call (this class stands in a reviewer for the finder tests).
+            review = self.saved[1](repo, ref, {"target_path": "d/a.dita", "topic_id": "a", "element_id": ""}, "cli", None)
+        self.assertIs(review["agree"], False, review)
+        self.assertTrue(asked[0]["broken_map_entry_sits_between"]["proposed_target_is_the_entry_before"])
+        self.assertIn("cache switches off", asked[0]["proposed_target"]["text"])
+
     def test_one_place_or_the_same_sentence_everywhere_adds_nothing(self):
         repo = refcheck.Repo(files=self.FILES)
         refs = sorted(repo.broken(), key=lambda r: r["file"])

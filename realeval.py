@@ -12,6 +12,7 @@ import collections
 import json
 import sys
 
+import refcheck
 import refheal
 
 LABELS = ("Right", "Wrong", "Can't tell")
@@ -21,8 +22,8 @@ def hidden(item):
     """The rule of heal_one (refheal.has_evidence), on what the stored proposal says."""
     if item["reviewer"] is not False:
         return False
-    if item.get("was") or item.get("old_name"):
-        return False
+    if item.get("was") or (item.get("old_name") and refcheck.is_dita_path(item["old_name"])):
+        return False    # a picture's old name is not evidence (refheal.readable_old_name)
     target = " ".join(filter(None, [item.get("target_title"), item.get("target_text")]))
     return not refheal._says(item.get("link_text") or "", target)
 

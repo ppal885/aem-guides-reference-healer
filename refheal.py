@@ -262,7 +262,7 @@ Rules for the answer:
 
 REVIEW_SYSTEM = """You review a proposed repair of a broken reference in DITA documentation.
 
-You get the reference as the author wrote it (element, broken value, link text, the sentence around it; when other places link to the same broken target, theirs too, since the repair goes to all of them) and the proposed target (file title, type, and for an element its type and text). When the repository still has an earlier version, you also get "broken_target_showed_before": what the reference pulled in or pointed at before the target was changed. That is the strongest evidence. A right repair shows the same thing, possibly reworded, split or moved; a target that only shares a name or a few words with the old one, or says something else, is wrong, however close its id is. Judge the meaning, not the wording: the same rule, limit or instruction said in other words is the same thing. When the old piece was split into several, the right one is the piece for the product or case the referencing topic is about. Decide whether a reader who follows the repaired reference lands on what the sentence promises, and for a content reference whether the pulled-in content fits the place it is pulled into.
+You get the reference as the author wrote it (element, broken value, link text, the sentence around it; when other places link to the same broken target, theirs too, since the repair goes to all of them) and the proposed target (file title, type, and the start of a topic's text or an element's text). Read what the target says: a title can promise more than its text does. When the broken reference is an entry of a map, you also get "broken_map_entry_sits_between": the entries before and after it. A target that is the entry just before or just after is usually the step before or after, not the one meant. When the repository still has an earlier version, you also get "broken_target_showed_before": what the reference pulled in or pointed at before the target was changed. That is the strongest evidence. A right repair shows the same thing, possibly reworded, split or moved; a target that only shares a name or a few words with the old one, or says something else, is wrong, however close its id is. Judge the meaning, not the wording: the same rule, limit or instruction said in other words is the same thing. When the old piece was split into several, the right one is the piece for the product or case the referencing topic is about. Decide whether a reader who follows the repaired reference lands on what the sentence promises, and for a content reference whether the pulled-in content fits the place it is pulled into.
 
 Reply with one JSON object and nothing else: {"agree": true or false, "reason": "<one sentence>"}""" + DATA_RULE
 
@@ -591,7 +591,30 @@ def describe_target(repo, ref, proposal):
         found = next((v for (topic, eid), v in entry["elements"].items() if eid == element_id), None)
         if found:
             info["element"] = {"id": element_id, "type": found["tag"], "text": found["text"]}
+    elif entry and entry.get("text"):
+        # What the topic says, not only its title: see refcheck LEAD_CHARS.
+        info["text"] = entry["text"]
     return info
+
+
+def map_neighbours(repo, ref, others, proposal_path):
+    """For a broken map entry among these places: the entries just before and after it, by title, and
+    whether the proposal is one of them. 2 Dec 2026: the topic proposed for "Powering on the
+    system" was the entry just before it, the step that comes first; the reviewer agreed without seeing
+    the map."""
+    for place in (ref,) + tuple(others):
+        around = place.get("map_neighbours")
+        if not around:
+            continue
+        said = {}
+        for side, sib in around.items():
+            target = repo.resolve_path(place["file"], sib["href"].split("#")[0])
+            target = repo.alias.get(os.path.basename(target), target)
+            said["entry_" + side] = sib["navtitle"] or (repo.files.get(target) or {}).get("title", "") or os.path.basename(target)
+            if proposal_path and target == proposal_path:
+                said["proposed_target_is_the_entry_" + side] = True
+        return said
+    return {}
 
 
 # ---- pipeline ------------------------------------------------------------------------------
@@ -610,6 +633,9 @@ def review_proposal(repo, ref, proposal, backend, model, others=()):
         also = places_said(ref, others)[:OTHER_PLACES]
         if also:
             asked["same_broken_target_also_linked_from"] = also
+        around = map_neighbours(repo, ref, others, asked["proposed_target"].get("path"))
+        if around:
+            asked["broken_map_entry_sits_between"] = around
         # What the reference showed before it broke, from the file's earlier version. Without it the
         # reviewer judged by the id and the sentence alone and took a decoy with a similar id for right
         # (hardeval.py, 15 Nov 2026).
@@ -784,8 +810,8 @@ def heal_one(repo, ref, backend, model, with_history, log, declined=(), should_s
 
 def has_evidence(repo, ref, value):
     """Something besides the finder's judgement that says what the link meant: an earlier version
-    shows what the old target said, the old reference has a name a person can read (a key, or a file
-    like billing_overview.dita, not only a GUID), or the link's own text is found in the proposed target.
+    shows what the old target said, the old reference has a name a person can read (a key, or a topic
+    like billing_overview.dita, not only a GUID; not a picture's name), or the link's own text is found in the proposed target.
     A readable name counts since 1 Dec 2026: without it the rule hid a right proposal on the ranking
     sample (change_card.dita, old target billing_overview.dita)."""
     if text_at(repo, ref, ref["value"], previous=True) or readable_old_name(repo, ref):
@@ -805,11 +831,15 @@ def is_map_entry(ref):
 
 
 def readable_old_name(repo, ref):
-    """True when the broken reference names its old target in words, not only by a GUID."""
+    """True when the broken reference names its old target in words, not only by a GUID. Only a topic's
+    or a map's name counts: a picture's name rarely says what it shows. On 2 Dec 2026 a picture whose old
+    name AEM knew as "conref.gif" was shown with 18 references after the reviewer rejected it; the places
+    wanted the control panel's display, the proposal showed cables. Of the labelled proposals of 1 Dec,
+    the 3 pictures shown on their old name alone ("S3.png", "P8HAJ6561_Hydra.gif") were all wrong."""
     if ref["attribute"] in ("keyref", "conkeyref"):
         return True
     name = os.path.basename(repo.split_target(ref)[0] or "")
-    return bool(name) and not name.upper().startswith("GUID-")
+    return bool(name) and not name.upper().startswith("GUID-") and refcheck.is_dita_path(name)
 
 
 def rejected_guess(repo, ref, result, proposed):
