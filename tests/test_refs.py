@@ -1296,7 +1296,7 @@ class RememberedFindings(unittest.TestCase):
             asked.append((was, candidates, references))
             return {r["reference"]: 2 if r["topic"] == "Retention" else 1 for r in references}
 
-        session = self.session(choose=choose)
+        session = self.session(choose=choose, review=lambda *a: {"agree": True, "reason": "Fits."})
         group = session.current["groups"]["r1-g1"]
         self.found(group)
         session._settle(session.current["repo"], group)
@@ -1306,6 +1306,59 @@ class RememberedFindings(unittest.TestCase):
         session.tool_apply_and_recheck({})
         proposed = {r["file"]: r["new"] for r in session.result()["repairs"]}
         self.assertEqual(proposed, {"/d/t1.dita": "GUID-lib.dita#lib/before-upgrade", "/d/t2.dita": "GUID-lib.dita#lib/retention"})
+
+    # 2 Dec 2026, a customer export: the chooser gave every reference the second candidate, and the author
+    # read the finder's reason for the first one and "reviewer agreed", which the reviewer said of the first.
+
+    def one_pick(self, review, files=None, cache=None):
+        reviewed = []
+
+        def reviewer(repo, ref, value, others):
+            reviewed.append(value)
+            return review
+        session = self.session(files, cache=cache, review=reviewer,
+                               choose=lambda was, candidates, references: dict(
+                                   {r["reference"]: 2 for r in references}, why={"2": "Both topics are about keeping backups."}))
+        group = session.current["groups"]["r1-g1"]
+        self.found(group)
+        session._to_cache(session.current["repo"], group)
+        session._settle(session.current["repo"], group)
+        return session, group, reviewed
+
+    def test_one_other_pick_for_all_is_the_proposal_with_its_own_reason_and_review(self):
+        session, group, reviewed = self.one_pick({"agree": False, "reason": "Not the same note."})
+        known = group["known"]
+        self.assertEqual(reviewed, ["GUID-lib.dita#lib/retention"])
+        self.assertEqual(known["new_value"], "GUID-lib.dita#lib/retention")
+        self.assertIs(known["reviewer"], False)     # what the reviewer said of this one, not of the first
+        self.assertEqual(known["verdict"], "review")
+        self.assertIn("Both topics are about keeping backups.", known["reason"])
+        self.assertIn("ranked first", known["reason"])
+        self.assertIn("before-upgrade", known["caveat"])
+        self.assertEqual(known["candidates"][0]["new_value"], "GUID-lib.dita#lib/retention")
+        uses = session._uses(session.current["repo"], group)
+        self.assertEqual({new for _, _, _, new in uses}, {"GUID-lib.dita#lib/retention"})
+
+    def test_a_pick_the_reviewer_rejects_without_evidence_is_not_proposed(self):
+        # No earlier version and only GUIDs in the old reference: nothing but the agents says what it meant.
+        files = [dict(f, previous=[], path=f["path"].replace("/d/lib.dita", "/d/GUID-lib.dita")) for f in self.files()]
+        session, group, reviewed = self.one_pick({"agree": False, "reason": "Not the same note."}, files)
+        known = group["known"]
+        self.assertEqual(known["new_value"], "GUID-lib.dita#lib/before-upgrade")
+        self.assertIs(known["reviewer"], True)
+        self.assertIn("did not agree", known["caveat"])
+        self.assertEqual(set(group["choice"].values()), {"GUID-lib.dita#lib/before-upgrade"})
+
+    def test_the_review_of_a_pick_is_remembered_with_the_finding(self):
+        cache = {}
+        self.one_pick({"agree": True, "reason": "Same."}, cache=cache)
+        again, reviewed = self.session(cache=cache, review=lambda *a: reviewed.append(1) or {"agree": None, "reason": ""},
+                                       choose=lambda *a: self.fail("the chooser is asked again")), []
+        group = again.current["groups"]["r1-g1"]
+        self.assertTrue(again._from_cache(again.current["repo"], group))
+        self.assertEqual(reviewed, [])
+        self.assertEqual(group["known"]["new_value"], "GUID-lib.dita#lib/retention")
+        self.assertIs(group["known"]["reviewer"], True)
 
     def test_a_finding_is_used_again_until_what_it_rests_on_changes(self):
         cache = {}
@@ -1745,6 +1798,30 @@ class TokenLimitKeepsRoomForThePlanner(unittest.TestCase):
         self.assertEqual(cache[refplan.PLANNER_CLOSING_KEY + "|"]["spent"], 4500)
 
 
+class ReadableNamesAsAReplaceOfEachInTurn(unittest.TestCase):
+    """readable() looks only at the stored names a value holds (2 Dec 2026: a loop over all 57,782 names
+    for each value took 157 of 181 seconds), with the result of replacing each name in turn."""
+
+    def test_the_same_as_replacing_every_name_in_order(self):
+        session = refplan.Session([{"id": "GUID-a", "path": "/d/a.dita", "previous": [], "xml": TOPIC % "<p>x</p>"}],
+                                  log=lambda message: None)
+        alias = {"GUID-1.dita": "d/GUID-2.dita",     # its new name is itself a stored name, listed after it
+                 "GUID-2.dita": "d/two.dita",
+                 "GUID-3.dita": "d/GUID-1.dita",     # brings back a name listed before it: not replaced again
+                 "GUID-33.dita": "d/thirty-three.dita",
+                 "1.dita": "d/one.dita"}             # inside another name
+        session.current["repo"].alias = alias
+
+        def in_turn(value):
+            for stored, path in alias.items():
+                value = value.replace(stored, os.path.basename(path))
+            return value
+        for value in ("GUID-1.dita#t/e", "x/GUID-3.dita", "GUID-33.dita#GUID-1.dita", "GUID-2.dita GUID-2.dita",
+                      "none.dita", "", "1.dita"):
+            self.assertEqual(session.readable(value), in_turn(value), value)
+            self.assertEqual(session.readable(value), in_turn(value), value)   # and when remembered
+
+
 class TheFirstFindersLearnWhatAFinderCosts(unittest.TestCase):
     """2 Dec 2026, two customer exports with no saved answers: on a guess from the length of the files
     (165,456 a finder where one spent 72,726) 1 finder of 30 started; on the other, 8 started at once on a
@@ -1786,7 +1863,7 @@ class TheFirstFindersLearnWhatAFinderCosts(unittest.TestCase):
         self.assertEqual(started, [])
 
     def test_two_run_at_first_and_one_more_for_each_that_ended(self):
-        session, lock, seen, running = self.session(5, 0), threading.Lock(), [], {"now": 0, "ended": 0}
+        session, lock, seen, running = self.session(5, 10 ** 9), threading.Lock(), [], {"now": 0, "ended": 0}
 
         def finder(*args, **kwargs):
             with lock:
@@ -1809,16 +1886,64 @@ class TheFirstFindersLearnWhatAFinderCosts(unittest.TestCase):
 
         def finder(*args, **kwargs):
             stop = kwargs["should_stop"]
-            usage.note(True, 50000, 0)      # 50,000 spent, counted to spend 50,000 more: 100,000 projected
+            usage.note(True, 45000, 0)      # 45,000 spent, counted to spend 45,000 more: 90,000 projected
             answers.extend(stop() for _ in range(5))
-            usage.note(True, 50000, 0)      # really spent now
+            usage.note(True, 40000, 0)      # 85,000 really spent: past the finders' 80,000
             answers.append(stop())
             return self.answer()
-        with mock.patch.object(refplan, "PLANNER_CLOSING_TOKENS", 0), \
+        with mock.patch.object(refplan, "PLANNER_CLOSING_TOKENS", 20000), \
                 mock.patch.object(refplan.refheal, "heal_one", side_effect=finder):
             session.tool_investigate({"group_ids": list(session.current["groups"])})
-        # Calls 1 to 4: stopped on the projection; call 5: nearly done, goes on; then the limit is spent.
+        # Calls 1 to 4: 90,000 projected, past the finders' part (100,000 less 20,000 for the planner): stopped.
+        # Call 5: nearly done and under the whole 100,000, goes on; then the finders' part is really spent.
         self.assertEqual(answers, [True, True, True, True, False, True])
+
+    def test_a_finder_near_its_end_stops_when_projected_past_the_whole_limit(self):
+        session, answers = self.session(1, 100000, cache={refplan.FINDER_TOKENS_KEY + "|": {"average": 60000}}), []
+
+        def finder(*args, **kwargs):
+            stop = kwargs["should_stop"]
+            usage.note(True, 55000, 0)      # counted to spend 55,000 more: 110,000 projected, under 80,000 spent
+            answers.extend(stop() for _ in range(5))
+            return self.answer()
+        with mock.patch.object(refplan, "PLANNER_CLOSING_TOKENS", 20000), \
+                mock.patch.object(refplan.refheal, "heal_one", side_effect=finder):
+            session.tool_investigate({"group_ids": list(session.current["groups"])})
+        self.assertEqual(answers, [True, True, True, True, True])
+
+    def test_a_saved_cost_does_not_start_them_all_at_once(self):
+        # 2 Dec 2026: a saved 30,000 let 8 start together; each spent about 57,000, the check 466,765 of 300,000.
+        session, lock, seen, running = self.session(6, 10 ** 9, cache={refplan.FINDER_TOKENS_KEY + "|": {"average": 30000}}), \
+            threading.Lock(), [], {"now": 0, "ended": 0}
+
+        def finder(*args, **kwargs):
+            with lock:
+                running["now"] += 1
+                seen.append((running["now"], running["ended"]))
+            time.sleep(0.2)
+            with lock:
+                running["now"] -= 1
+                running["ended"] += 1
+            return self.answer()
+        with mock.patch.object(refplan.refheal, "heal_one", side_effect=finder):
+            session.tool_investigate({"group_ids": list(session.current["groups"])})
+        self.assertEqual(len(seen), 6)
+        self.assertTrue(all(now <= ended + 2 for now, ended in seen), seen)
+
+    def test_what_the_costliest_finder_spent_counts_over_a_lower_saved_cost(self):
+        # Saved 30,000, limit 150,000, nothing kept for the planner. Each finder really spends 57,000: after
+        # the first, the next is counted at 57,000, so the third does not fit (57,000 x 3 > 150,000).
+        session, started = self.session(5, 150000, cache={refplan.FINDER_TOKENS_KEY + "|": {"average": 30000}}), []
+
+        def finder(*args, **kwargs):
+            started.append(1)
+            usage.note(True, 57000, 0)
+            return self.answer()
+        with mock.patch.object(refplan, "PLANNER_CLOSING_TOKENS", 0), \
+                mock.patch.object(refplan.refheal, "heal_one", side_effect=finder), \
+                mock.patch.object(refplan.concurrent.futures, "ThreadPoolExecutor", lambda max_workers: _OneAtATime()):
+            session.tool_investigate({"group_ids": list(session.current["groups"])})
+        self.assertEqual(len(started), 2)
 
 
 class TokenLimitCountsARunningFinderOnce(unittest.TestCase):

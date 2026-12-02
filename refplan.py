@@ -302,17 +302,19 @@ def is_cancelled(map_path, started):
     with _CANCEL_LOCK:
         return _CANCELLED_MAPS.get(map_path or "", float("-inf")) > started
 PLANNER_CLOSING_KEY = "planner-closing-tokens"
-# When no earlier check of the content says what a finder spends, this many start first, and one more
-# may run for each finder that has ended: what the ended ones really spent, not a guess from the length
-# of the files, decides how many more fit under the limit. The cheap finders end first (2 Dec 2026: the
+# This many finders start first, and one more may run for each finder that has ended: what the ended ones
+# really spent decides how many more fit under the limit. When no earlier check of the content says what a
+# finder spends, it is not a guess from the length of the files; when one does, it is the larger of that
+# and what they spent. A cost saved by an earlier check is no promise either: on 2 Dec 2026 the saved
+# 30,000 let 8 finders start at once, each spent about 57,000, and the check reached 466,765 of 300,000. The cheap finders end first (2 Dec 2026: the
 # first two 4,891 and 7,398, the next ones 25,000 to 68,000), so 8 started after the first two took a
 # check to 380,149 of 300,000; the number running grows only as the costly ones are seen. On a customer export with long topics (2 Dec 2026, 20,681 characters a file) the
 # guess was 165,456 a finder where one spent 72,726, so 1 finder of 30 started; on another, 8 started on
 # a guess of about 30,000 at once, reached the limit together and all 8 stopped with nothing.
 FIRST_FINDERS = 2
 # A finder that has made this many model calls (of refheal.MAX_TOOL_CALLS) goes on to its answer when
-# the finders running are only projected to reach the limit; it stops only when the finders' part of the
-# limit is really spent. Stopped at their 5th to 6th call, 8 finders that had spent about 140,000 all
+# the finders running are only projected to reach the finders' part of the limit; it stops when that
+# part is really spent, or when they are projected past the whole limit. Stopped at their 5th to 6th call, 8 finders that had spent about 140,000 all
 # ended without a target (2 Dec 2026).
 FINISH_AFTER_CALLS = 5
 OVERVIEW_PAGE_CHARS = 14000   # one overview page, under agentloop.MAX_RESULT_CHARS (16,000)
@@ -326,7 +328,9 @@ CHOOSE_SYSTEM = """A shared piece of DITA content was changed and references to 
 
 You get what the old target showed, the candidates with what each shows now, and the references: the topic each sits in and the sentence around it. For every reference choose the candidate that fits what that topic needs there. When nothing in the topic or sentence tells them apart, choose candidate 1.
 
-Reply with one JSON object and nothing else: {"choices": [{"reference": <number>, "candidate": <number>}]}""" + refheal.DATA_RULE
+For each candidate other than 1 that you choose, say in one sentence what in the topics or sentences makes it fit: the author reads it.
+
+Reply with one JSON object and nothing else: {"choices": [{"reference": <number>, "candidate": <number>}], "why": {"<candidate number>": "<one sentence>"}}""" + refheal.DATA_RULE
 MAX_PLANNER_CALLS = 14
 MAX_ROUNDS = 4
 ACTIONS = ("repair_references", "repair_at_source", "ask_author", "leave_broken") + tuple(wayout.KINDS)
@@ -551,7 +555,7 @@ class Session:
 
     def __init__(self, files, backend="cli", model=None, log=print, progress=None, memory=None, reported=None,
                  outside=None, timeline=None, cache=None, max_groups=None,
-                 choose=None, assets=None, missing=None, token_budget=None, trace_all=None, map_path=None, time_limit=None):
+                 choose=None, review=None, assets=None, missing=None, token_budget=None, trace_all=None, map_path=None, time_limit=None):
         self.backend, self.model, self.log = backend, model, log
         self.map_path = map_path or None        # the map checked: an author's answer applies without asking only there
         self.said_cancelled = False             # the author cancelled this check (cancelled())
@@ -572,6 +576,7 @@ class Session:
         self.cache = cache                      # None: remember nothing between checks
         self.max_groups = MAX_GROUPS if max_groups is None else max_groups
         self.choose = choose or self._ask_which_candidate
+        self.review = review or self._review_pick       # the reviewer agent, on a candidate the chooser picked
         self.reused = 0                         # findings taken from the cache in this check
         self.tool_uses = collections.Counter()  # which tools the finder agents used in this check
         self.count_lock = threading.Lock()
@@ -590,6 +595,8 @@ class Session:
         self.progress = progress or (lambda text: None)   # one line on what is happening now, for a live view
         self.original = [dict(f) for f in files]
         self.files = [dict(f) for f in files]
+        self._by_path = None        # see _xml_by_path
+        self._alias_index = None    # see readable
         # The names the maps give their keys (names.py), so a card says "key cli-name (atlasctl)".
         import names
         self.key_names = names.key_names(self.original)
@@ -833,10 +840,43 @@ class Session:
         return result
 
     def readable(self, value):
-        """A stored reference with the GUID file name replaced by the file's own name."""
-        for stored, path in self.current["repo"].alias.items():
-            value = value.replace(stored, os.path.basename(path))
-        return value
+        """A stored reference with the GUID file name replaced by the file's own name. The stored names
+        are replaced in the order the repository lists them, as a replace of each one in turn would, but
+        only the ones the value holds are looked at: a loop over all 57,782 names for each of 5,542 values
+        took 157 of the 181 seconds of the planner's first overview of a customer export (2 Dec 2026)."""
+        alias = self.current["repo"].alias
+        index = self._alias_index
+        if index is None or index[0] is not alias or index[1] != len(alias):
+            order = {name: n for n, name in enumerate(alias)}
+            index = self._alias_index = (alias, len(alias), order, sorted({len(name) for name in alias}), {})
+        _, _, order, lengths, done = index
+        if value in done:
+            return done[value]
+        result, after = value, -1
+        while True:
+            # The next stored name, in the repository's order, that the value holds now.
+            found = {result[i:i + size] for size in lengths for i in range(len(result) - size + 1)}
+            following = [(order[name], name) for name in found if name in order and order[name] > after]
+            if not following:
+                break
+            after, name = min(following)
+            result = result.replace(name, os.path.basename(alias[name]))
+        done[value] = result
+        return result
+
+    def _xml_by_path(self):
+        """path -> the text of each file of the working copy, read when asked: edits change a file's
+        text in place. Built for each group's fingerprint before: 2,297 times 57,782 files (2 Dec 2026)."""
+        if self._by_path is None or self._by_path[0] is not self.files or self._by_path[1] != len(self.files):
+            self._by_path = (self.files, len(self.files), {f["path"].lstrip("/"): f for f in self.files})
+        by_path = self._by_path[2]
+
+        class Texts:
+            @staticmethod
+            def get(path, default=""):
+                entry = by_path.get(path)
+                return entry["xml"] if entry is not None else default
+        return Texts
 
     def _describe(self, group):
         first = group["refs"][0]
@@ -1099,12 +1139,12 @@ class Session:
                 return first_guess
             if guessed:
                 return max(running["spent"] / running["done"], running["most"])
-            return max(running["spent"] / running["done"], first_guess)
+            return max(running["spent"] / running["done"], running["most"], first_guess)
 
         def learning():
-            """While what a finder costs is only guessed, FIRST_FINDERS run at first and one more for each
-            finder that has ended: a finder waits while that many are running. Called with count_lock held."""
-            return guessed and running["now"] >= running["ended"] + FIRST_FINDERS
+            """FIRST_FINDERS run at first and one more for each finder that has ended: a finder waits while
+            that many are running. Without a limit nothing is learned. Called with count_lock held."""
+            return bool(self.token_budget) and running["now"] >= running["ended"] + FIRST_FINDERS
 
         def at_limit():
             """Whether the finders still running would take the check past its limit, the planner's part
@@ -1122,7 +1162,8 @@ class Session:
                 if usage.cost_since(self.token_mark) >= self.token_budget - reserve:
                     return True         # the finders' part is really spent
                 if made >= FINISH_AFTER_CALLS:
-                    return False        # nearly done: it finishes, it is not stopped on a projection
+                    # Nearly done: it finishes unless the finders running are projected past the whole limit.
+                    return projected_unlocked() >= self.token_budget
                 return projected_unlocked() >= self.token_budget - reserve
 
         def run(group):
@@ -1319,7 +1360,7 @@ class Session:
             scope = [repo.split_target(first)[0]]
         else:
             scope = sorted(path for path in repo.files if path.endswith(".ditamap"))
-        xml = {f["path"].lstrip("/"): f["xml"] for f in self.files}
+        xml = self._xml_by_path()
         if first["attribute"] in refcheck.PATH_ATTRS:
             rests_on = [xml.get(p, "") for p in scope]
         else:
@@ -1347,6 +1388,7 @@ class Session:
         group["known"] = known
         group["choice"] = {f: v for f, v in (entry.get("choice") or {}).items()
                            if repo.check(dict(group["refs"][0], value=v)) is None}
+        group["choice_review"] = entry.get("choice_review") or {}
         self._settle(repo, group)
         return True
 
@@ -1370,7 +1412,11 @@ class Session:
         its own sentence asks for. The choice is a proposal; such a group is always for review."""
         known, refs = group["known"], group["refs"]
         candidates = (known.get("candidates") or [])[:3]
-        if len(candidates) < 2 or len(refs) < 2 or group.get("choice"):
+        if group.get("choice"):
+            # Remembered from an earlier check, with what the reviewer said of its picks.
+            self._show_choice(repo, group, self._review_picks(repo, group, {}, group.pop("choice_review", None)))
+            return
+        if len(candidates) < 2 or len(refs) < 2:
             return
         if len({(r["topic_title"], r["context"]) for r in refs}) < 2:
             return
@@ -1384,7 +1430,7 @@ class Session:
             # the sentence better took most references although it says something else (16 Nov 2026:
             # the old file's topic "Limits" for 48 of 54 links whose sentence is "Limits are listed in").
             return
-        choice = {}
+        choice, why = {}, {}
         for start in range(0, len(refs), 60):
             batch = refs[start:start + 60]
             try:
@@ -1396,13 +1442,75 @@ class Session:
             for n, ref in enumerate(batch, 1):
                 index = picked.get(n, 1)
                 choice[ref["file"]] = candidates[index - 1 if 1 <= index <= len(candidates) else 0]["new_value"]
+            for number, sentence in (picked.get("why") or {}).items():
+                if str(number).isdigit() and 1 <= int(number) <= len(candidates):
+                    why.setdefault(candidates[int(number) - 1]["new_value"], " ".join(str(sentence).split())[:300])
         group["choice"] = choice
-        if len(set(choice.values())) > 1:
+        reviewed = self._review_picks(repo, group, why)
+        entry = (self.cache or {}).get(self._fingerprint(repo, group))
+        if entry is not None and (len(set(choice.values())) > 1 or reviewed):
+            entry["choice"], entry["choice_review"] = choice, reviewed
+        self._show_choice(repo, group, reviewed)
+
+    def _review_picks(self, repo, group, why, reviewed=None):
+        """The reviewer agent checked the finder's first candidate only. A candidate the chooser picked
+        instead goes to the reviewer too, and a rejected one without evidence is not proposed: those
+        references keep the first candidate. On a customer export (2 Dec 2026) the chooser's picks
+        reached the author with the finder's reason for another candidate and "reviewer agreed": of 5
+        such proposals 1 was right. {value: {"agree", "reason", "why"}}, kept with the finding."""
+        known, choice, reviewed = group["known"], group["choice"], dict(reviewed or {})
+        for value in sorted(set(choice.values()) - {known["new_value"]}):
+            refs = [r for r in group["refs"] if choice.get(r["file"]) == value]
+            if not refs:
+                continue
+            if value not in reviewed:
+                review = self.review(repo, refs[0], value, refs[1:])
+                reviewed[value] = {"agree": review.get("agree"), "reason": review.get("reason", ""), "why": why.get(value, "")}
+            if reviewed[value]["agree"] is False and not refheal.has_evidence(repo, refs[0], value):
+                for ref in refs:
+                    choice[ref["file"]] = known["new_value"]
+                reviewed[value]["dropped"] = True
+        return reviewed
+
+    def _show_choice(self, repo, group, reviewed):
+        """What the author reads of a choice: one proposal for all references takes the chosen
+        candidate's own reason and the reviewer's verdict on it; a split is for review."""
+        known, choice, first = group["known"], group["choice"], group["refs"][0]
+        values = set(choice.values())
+        dropped = [v for v, r in reviewed.items() if r.get("dropped")]
+        if dropped:
+            known.update(verdict="review", caveat=" ".join(filter(None, [known["caveat"], (
+                "The sentence around some references fitted %s better, but the reviewer agent did not agree, so "
+                "they keep this proposal." % " and ".join(refheal.target_label(repo, first, v) for v in dropped))])))
+        if len(values) > 1:
             known.update(verdict="review", caveat=known["caveat"] or "Two pieces could be meant; the proposal differs "
                                                                      "by topic. Read both before accepting.")
-            entry = (self.cache or {}).get(self._fingerprint(repo, group))
-            if entry is not None:
-                entry["choice"] = choice
+            return
+        if not values or known["new_value"] in values:
+            return
+        # Every reference was given the same other candidate: it is the proposal.
+        picked = values.pop()
+        said = reviewed.get(picked) or {}
+        finder_first = refheal.target_label(repo, first, known["new_value"])
+        reason = said.get("why") or next((c.get("why", "") for c in known.get("candidates") or []
+                                          if c["new_value"] == picked), "")
+        ranked = sorted(known.get("candidates") or [], key=lambda c: c["new_value"] != picked)
+        known.update(new_value=picked, verdict="review", reviewer=said.get("agree"), candidates=ranked,
+                     reason=("Read with the sentence around each reference, this fits better than %s, which the "
+                             "finder agent ranked first. %s" % (finder_first, reason)).strip(),
+                     caveat="The finder agent's first choice was %s; check that this one is meant." % finder_first)
+        group["choice"] = {}
+
+    def _review_pick(self, repo, ref, value, others):
+        """The reviewer agent on one candidate the chooser picked."""
+        if ref["attribute"] in ("keyref", "conkeyref"):
+            key, _, element_id = value.partition("/")
+            proposal = {"key": key, "element_id": element_id}
+        else:
+            target, topic_id, element_id = repo.split_target(dict(ref, value=value))
+            proposal = {"target_path": target, "topic_id": topic_id, "element_id": element_id}
+        return refheal.review_proposal(repo, ref, proposal, self.backend, FINDER_MODEL or self.model,
+                                       refheal.others_needed(repo, ref, others))
 
     def _ask_which_candidate(self, was, candidates, references):
         """{reference number: candidate number}, from one model call."""
@@ -1411,8 +1519,11 @@ class Session:
         with usage.as_agent("chooser"):
             answer = sidecar.call_model(CHOOSE_SYSTEM, json.dumps(
                 {"old_target_showed": was, "candidates": candidates, "references": references}, ensure_ascii=False, indent=1), self.model)
-        return {int(c["reference"]): int(c["candidate"]) for c in answer.get("choices") or []
-                if str(c.get("reference", "")).isdigit() and str(c.get("candidate", "")).isdigit()}
+        picked = {int(c["reference"]): int(c["candidate"]) for c in answer.get("choices") or []
+                  if str(c.get("reference", "")).isdigit() and str(c.get("candidate", "")).isdigit()}
+        if isinstance(answer.get("why"), dict):
+            picked["why"] = answer["why"]
+        return picked
 
     # ---- the planner's own decisions, remembered ------------------------------------------------
 
