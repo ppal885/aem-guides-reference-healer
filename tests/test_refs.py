@@ -433,6 +433,29 @@ class OneTargetForManyPlaces(unittest.TestCase):
         repo = refcheck.Repo(files=[{"id": "GUID-t", "path": "/d/t.dita", "xml": task}])
         self.assertEqual(next(iter(repo.broken()))["context"], "For parts information, refer to .")
 
+    def test_a_map_entry_is_named_by_its_navtitle_not_by_the_entries_inside_it(self):
+        ditamap = ('<map><title>M</title><topicref href="GUID-gone.dita" navtitle="Powering on the system">'
+                   '<topicref href="GUID-t.dita"/></topicref>'
+                   '<topicref href="GUID-gone2.dita"><topicmeta><navtitle>Replacing a drive</navtitle></topicmeta>'
+                   '<topicref href="GUID-t.dita" navtitle="Inside"/></topicref>'
+                   '<topicref href="GUID-gone3.dita"><topicref href="GUID-t.dita" navtitle="Inside"/></topicref></map>')
+        files = [{"id": "GUID-m", "path": "/d/m.ditamap", "xml": ditamap},
+                 {"id": "GUID-t", "path": "/d/t.dita", "xml": TOPIC % "<p>x</p>"}]
+        said = {r["value"]: r["link_text"] for r in refcheck.Repo(files=files).broken()}
+        self.assertEqual(said, {"GUID-gone.dita": "Powering on the system", "GUID-gone2.dita": "Replacing a drive",
+                                "GUID-gone3.dita": ""})
+
+    def test_a_navtitle_is_evidence_only_for_the_topic_with_that_title(self):
+        ditamap = '<map><title>M</title><topicref href="GUID-gone.dita" navtitle="Powering on the system"/></map>'
+        files = [{"id": "GUID-m", "path": "/d/m.ditamap", "xml": ditamap},
+                 {"id": "GUID-a", "path": "/d/a.dita", "xml": '<topic id="a"><title>Powering on the system</title></topic>'},
+                 {"id": "GUID-b", "path": "/d/b.dita",
+                  "xml": '<topic id="b"><title>Powering on the system after a repair</title></topic>'}]
+        repo = refcheck.Repo(files=files)
+        ref = next(iter(repo.broken()))
+        self.assertTrue(refheal.has_evidence(repo, ref, "GUID-a.dita"))
+        self.assertFalse(refheal.has_evidence(repo, ref, "GUID-b.dita"))
+
     def test_one_place_or_the_same_sentence_everywhere_adds_nothing(self):
         repo = refcheck.Repo(files=self.FILES)
         refs = sorted(repo.broken(), key=lambda r: r["file"])

@@ -32,6 +32,8 @@ SKIP_DIRS = {"node_modules", "out", "build", "target", "temp"}
 BLOCK_TAGS = {"p", "li", "note", "cmd", "info", "entry", "shortdesc", "dd", "section", "stepresult", "context",
               "title", "topicmeta", "linktext", "prereq", "postreq", "result", "example", "stepxmp", "tutorialinfo",
               "abstract", "lq"}
+# Elements of a map that are links in text (a topicmeta's linktext or shortdesc), not entries of the map.
+MAP_INLINE = {"xref", "link", "image", "data", "keyword", "term", "ph"}
 HAS_SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 # Attributes whose value is "file#topic/element". conrefend closes a conref range and must exist too.
 PATH_ATTRS = ("href", "conref", "conrefend")
@@ -100,6 +102,22 @@ def text_of(el, limit=200):
 
     walk(el)
     return re.sub(r"\s+", " ", "".join(parts)).strip()[:limit]
+
+
+def entry_title(el, limit=120):
+    """The title a map entry gives the topic it points at: its navtitle attribute, or the navtitle or
+    linktext in its own topicmeta. Not the text of the entries nested in it. A broken entry had no link
+    text before, so the agents never read what the map called it (2 Dec 2026: four broken targets of a
+    customer map were named there, "Powering on ..." among them, and no agent was told)."""
+    said = (el.get("navtitle") or "").strip()
+    if said:
+        return re.sub(r"\s+", " ", said)[:limit]
+    meta = next((c for c in el if local(c.tag) == "topicmeta"), None)
+    for tag in ("navtitle", "linktext"):
+        found = next((c for c in (meta if meta is not None else ()) if local(c.tag) == tag), None)
+        if found is not None and text_of(found, limit):
+            return text_of(found, limit)
+    return ""
 
 
 _ENTITY = re.compile(r"&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)[A-Za-z_][\w.-]*;")
@@ -395,7 +413,7 @@ class Repo:
                     self.refs.append({
                         "file": rel, "line": line_of(attr, value), "location": child_location, "element": name,
                         "attribute": attr, "value": value, "format": child.get("format"),
-                        "link_text": text_of(child, 120),
+                        "link_text": entry_title(child) if in_map and name not in MAP_INLINE else text_of(child, 120),
                         "context": text_of(child_block, 300) if child_block is not None else "",
                         "topic_title": self.files[rel]["title"], "in_topic": child_topic,
                         # Condition attributes on the element and on its ancestors, outermost first.

@@ -338,11 +338,14 @@ def rule_fix(repo, ref):
 SMALL_WORDS = {"the", "a", "an", "to", "of"}
 
 
+def _squash(text):
+    return "".join(word for word in re.findall(r"[a-z0-9]+", (text or "").lower()) if word not in SMALL_WORDS)
+
+
 def _says(link_text, target_text):
     """True when the text of a link is found in the text of what it would point at. Case, spaces,
     punctuation and the small words above do not count."""
-    squash = lambda text: "".join(word for word in re.findall(r"[a-z0-9]+", (text or "").lower())
-                                  if word not in SMALL_WORDS)
+    squash = _squash
     link = squash(link_text)
     return len(link) >= 4 and link in squash(target_text)
 
@@ -787,7 +790,18 @@ def has_evidence(repo, ref, value):
     sample (change_card.dita, old target billing_overview.dita)."""
     if text_at(repo, ref, ref["value"], previous=True) or readable_old_name(repo, ref):
         return True
+    if is_map_entry(ref):
+        # A map entry's navtitle is a title: it names a topic with that title, not one whose title
+        # starts with it. "Powering on the system" is not "Powering on ... after a repair of one
+        # model", which the reviewer rightly rejected (2 Dec 2026).
+        title = (repo.files.get(repo.split_target(dict(ref, value=value))[0]) or {}).get("title", "")
+        return bool(_squash(ref.get("link_text"))) and _squash(ref.get("link_text")) == _squash(title)
     return _says(ref.get("link_text") or "", text_at(repo, ref, value))
+
+
+def is_map_entry(ref):
+    """A topicref (or chapter, mapref, ...) of a map, whose link text is its navtitle."""
+    return ref["file"].endswith(".ditamap") and ref["element"] not in refcheck.MAP_INLINE
 
 
 def readable_old_name(repo, ref):
